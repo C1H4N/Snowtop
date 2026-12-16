@@ -182,9 +182,7 @@ impl Sk<'_> {
         unsafe { self.0.AddLine(v(x, y)) }
     }
     fn bez(&self, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32) {
-        unsafe {
-            self.0.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v(x1, y1), point2: v(x2, y2), point3: v(x3, y3) })
-        }
+        unsafe { self.0.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v(x1, y1), point2: v(x2, y2), point3: v(x3, y3) }) }
     }
     fn quad(&self, x1: f32, y1: f32, x2: f32, y2: f32) {
         unsafe { self.0.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: v(x1, y1), point2: v(x2, y2) }) }
@@ -547,7 +545,12 @@ impl Scene {
         } else if o.density != n.density {
             self.build_flakes(comp);
         }
-        if o.deco_size != n.deco_size || o.side != n.side || o.fireplace != n.fireplace || o.tree != n.tree || o.snowman != n.snowman {
+        if o.deco_size != n.deco_size
+            || o.side != n.side
+            || o.fireplace != n.fireplace
+            || o.tree != n.tree
+            || o.snowman != n.snowman
+        {
             self.layout_deco(comp);
             self.make_gmax();
             self.clamp_ground();
@@ -678,11 +681,7 @@ impl Scene {
         let hu = 108.0;
         let sw = (wu * ds).ceil() as u32;
         let sh = (hu * ds).ceil() as u32;
-        let x = if self.st.side == 0 {
-            26.0 * ds - fire_x * ds
-        } else {
-            self.w - 110.0 * ds - fire_x * ds
-        };
+        let x = if self.st.side == 0 { 26.0 * ds - fire_x * ds } else { self.w - 110.0 * ds - fire_x * ds };
         self.deco_pos = (x, self.h - sh as f32);
         if (self.st.fireplace || self.st.tree) && (self.deco_surf.is_none() || self.deco_sz != (sw, sh)) {
             self.deco_surf = comp.surface(sw, sh).ok();
@@ -902,11 +901,8 @@ impl Scene {
                     }
                 }
             }
-            let ivs: Vec<(f32, f32)> = ivs
-                .into_iter()
-                .filter(|(a, b)| b - a > 6.0 * s)
-                .map(|(a, b)| (a - w.l, b - w.l))
-                .collect();
+            let ivs: Vec<(f32, f32)> =
+                ivs.into_iter().filter(|(a, b)| b - a > 6.0 * s).map(|(a, b)| (a - w.l, b - w.l)).collect();
             let idx = match self.caps.iter().position(|c| c.id == w.id) {
                 Some(k) => k,
                 None => {
@@ -1069,9 +1065,7 @@ impl Scene {
                         continue;
                     }
                     let mk = |mul: f32, add: f32| -> Vec<(f32, f32)> {
-                        (j0..=j1)
-                            .map(|j| ((j as f32 * cw).clamp(a, b), top_line - c.h[j] * mul - add))
-                            .collect()
+                        (j0..=j1).map(|j| ((j as f32 * cw).clamp(a, b), top_line - c.h[j] * mul - add)).collect()
                     };
                     p.path(SNOW_EDGE, 0.35, |k| k.smooth_fill(&mk(1.0, 0.8 * s), base));
                     p.path(SNOW, 1.0, |k| k.smooth_fill(&mk(1.0, 0.0), base));
@@ -1825,11 +1819,23 @@ impl Scene {
         }
         // isik dizisi (peri isiklari)
         let lights: [(f32, f32); 17] = [
-            (6.0, 10.0), (12.0, 9.0), (18.0, 10.0), (26.0, 9.5), (33.0, 10.0), (39.0, 9.0),
-            (15.0, 19.0), (22.0, 18.0), (29.0, 19.0),
-            (11.0, 26.0), (17.0, 25.0), (25.0, 26.0), (32.0, 25.0),
-            (19.0, 34.0), (25.0, 33.5),
-            (17.0, 43.0), (27.0, 44.0),
+            (6.0, 10.0),
+            (12.0, 9.0),
+            (18.0, 10.0),
+            (26.0, 9.5),
+            (33.0, 10.0),
+            (39.0, 9.0),
+            (15.0, 19.0),
+            (22.0, 18.0),
+            (29.0, 19.0),
+            (11.0, 26.0),
+            (17.0, 25.0),
+            (25.0, 26.0),
+            (32.0, 25.0),
+            (19.0, 34.0),
+            (25.0, 33.5),
+            (17.0, 43.0),
+            (27.0, 44.0),
         ];
         let n = lights.len();
         for (i, &(x, y)) in lights.iter().enumerate() {
@@ -1875,7 +1881,15 @@ impl Scene {
         let a = (24.0 + wave) * PI / 180.0;
         let (ex, ey) = (9.0 + a.cos() * 15.0, 38.0 + a.sin() * 15.0);
         p.line(9.0, 38.0, ex, ey, 1.7, 0x6B4A2E, 1.0);
-        p.line(ex - a.cos() * 4.0, ey - a.sin() * 4.0, ex - a.cos() * 4.0 + 2.5, ey - a.sin() * 4.0 + 4.5, 1.3, 0x6B4A2E, 1.0);
+        p.line(
+            ex - a.cos() * 4.0,
+            ey - a.sin() * 4.0,
+            ex - a.cos() * 4.0 + 2.5,
+            ey - a.sin() * 4.0 + 4.5,
+            1.3,
+            0x6B4A2E,
+            1.0,
+        );
         for &(y, r) in &[(14.0f32, 15.0f32), (37.0, 11.0), (54.0, 8.2)] {
             p.circle(1.2, y - 1.2, r, 0xD5E0EE, 1.0);
             p.circle(-0.4, y + 0.4, r - 0.6, 0xF8FBFF, 1.0);
@@ -1991,7 +2005,11 @@ impl Scene {
                 let i = fire_level(t, ph);
                 let spark = {
                     let k = (t * 6.0).floor() + li as f32 * 17.0;
-                    if hash(k) < 0.05 { 1.0 - (t * 6.0).fract() } else { 0.0 }
+                    if hash(k) < 0.05 {
+                        1.0 - (t * 6.0).fract()
+                    } else {
+                        0.0
+                    }
                 };
                 let g = 18.0 + 100.0 * i + 90.0 * spark;
                 [255.0 * i.max(spark), g * i.max(0.5), 10.0 * spark]
@@ -2013,14 +2031,26 @@ impl Scene {
             };
             let mut c = match mode {
                 2 => {
-                    if l.key { fire(l.t * 5.0) } else { ember() }
+                    if l.key {
+                        fire(l.t * 5.0)
+                    } else {
+                        ember()
+                    }
                 }
                 3 => {
-                    if l.key { lights(4) } else { lights(nb) }
+                    if l.key {
+                        lights(4)
+                    } else {
+                        lights(nb)
+                    }
                 }
                 4 => snow(),
                 _ => {
-                    if l.key { fire(l.t * 5.0) } else { lights(nb) }
+                    if l.key {
+                        fire(l.t * 5.0)
+                    } else {
+                        lights(nb)
+                    }
                 }
             };
             // Noel Baba ekrandan gecerken altin bir isik klavyede de gecer
@@ -2073,4 +2103,3 @@ fn flame(p: &Painter, cx: f32, by: f32, w: f32, h: f32, sway: f32, col: u32) {
         k.end();
     });
 }
-

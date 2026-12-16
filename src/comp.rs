@@ -35,9 +35,8 @@ impl Comp {
             let dxgi_factory: IDXGIFactory6 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
             let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED;
             let mut dev: Option<ID3D11Device> = None;
-            let adapter: Option<IDXGIAdapter1> = dxgi_factory
-                .EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER)
-                .ok();
+            let adapter: Option<IDXGIAdapter1> =
+                dxgi_factory.EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_MINIMUM_POWER).ok();
             let made = match &adapter {
                 Some(a) => D3D11CreateDevice(
                     a,
@@ -106,17 +105,7 @@ impl Comp {
             }
 
             dcomp.Commit()?;
-            Ok(Comp {
-                dev: dcomp,
-                _target: target,
-                root,
-                rctx,
-                factory,
-                brush,
-                glows,
-                _d2dev: d2dev,
-                _d3d: d3d,
-            })
+            Ok(Comp { dev: dcomp, _target: target, root, rctx, factory, brush, glows, _d2dev: d2dev, _d3d: d3d })
         }
     }
 
@@ -155,10 +144,7 @@ impl Comp {
     }
 
     pub fn surface(&self, w: u32, h: u32) -> Result<IDCompositionSurface> {
-        unsafe {
-            self.dev
-                .CreateSurface(w.max(1), h.max(1), DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED)
-        }
+        unsafe { self.dev.CreateSurface(w.max(1), h.max(1), DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED) }
     }
 
     pub fn commit(&self) -> Result<()> {

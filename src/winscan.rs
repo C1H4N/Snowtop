@@ -56,12 +56,7 @@ pub fn rect_of(id: isize, ox: i32, oy: i32) -> Option<(f32, f32, f32, f32)> {
         {
             GetWindowRect(h, &mut r).ok()?;
         }
-        Some((
-            (r.left - ox) as f32,
-            (r.top - oy) as f32,
-            (r.right - ox) as f32,
-            (r.bottom - oy) as f32,
-        ))
+        Some(((r.left - ox) as f32, (r.top - oy) as f32, (r.right - ox) as f32, (r.bottom - oy) as f32))
     }
 }
 
@@ -86,12 +81,7 @@ pub fn scan(own: HWND, ox: i32, oy: i32, min_w: f32, min_h: f32) -> Vec<WinRect>
                 continue;
             }
             let mut cloaked: u32 = 0;
-            let _ = DwmGetWindowAttribute(
-                h,
-                DWMWA_CLOAKED,
-                &mut cloaked as *mut u32 as *mut _,
-                4,
-            );
+            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
             if cloaked != 0 {
                 continue;
             }

@@ -171,7 +171,9 @@ unsafe fn layer_window(hinst: HINSTANCE, g: &Geo) -> Option<HWND> {
         | WS_EX_TRANSPARENT
         | WS_EX_LAYERED
         | WS_EX_NOACTIVATE;
-    let hwnd = CreateWindowExW(ex, LAYER_CLASS, w!("Snowtop"), WS_POPUP, g.x, g.y, g.w, g.h, None, None, Some(hinst), None).ok()?;
+    let hwnd =
+        CreateWindowExW(ex, LAYER_CLASS, w!("Snowtop"), WS_POPUP, g.x, g.y, g.w, g.h, None, None, Some(hinst), None)
+            .ok()?;
     let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
     Some(hwnd)
 }
@@ -216,12 +218,7 @@ unsafe fn rebuild(hinst: HINSTANCE, layers: &mut Vec<Layer>, st: settings::Setti
 // ---------- Tray icon ----------
 
 unsafe fn tray_data(hwnd: HWND) -> NOTIFYICONDATAW {
-    NOTIFYICONDATAW {
-        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-        hWnd: hwnd,
-        uID: 1,
-        ..Default::default()
-    }
+    NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() }
 }
 
 unsafe fn tray_add(hwnd: HWND) {
@@ -350,7 +347,15 @@ unsafe fn show_menu(hwnd: HWND) {
     let mut pt = POINT::default();
     let _ = GetCursorPos(&mut pt);
     let _ = SetForegroundWindow(hwnd);
-    let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RIGHTALIGN, pt.x, pt.y, None, hwnd, None);
+    let cmd = TrackPopupMenu(
+        m,
+        TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RIGHTALIGN,
+        pt.x,
+        pt.y,
+        None,
+        hwnd,
+        None,
+    );
     let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
     let _ = DestroyMenu(m); // destroys the submenus too
     on_cmd(cmd.0 as u32);
@@ -502,7 +507,10 @@ unsafe fn fullscreen_active() -> bool {
     let mut buf = [0u16; 64];
     let n = GetClassNameW(fg, &mut buf);
     let cls = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-    if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "SnowtopCtl" | "SnowtopLayer") {
+    if matches!(
+        cls.as_str(),
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "SnowtopCtl" | "SnowtopLayer"
+    ) {
         return false;
     }
     let mut r = RECT::default();
@@ -543,10 +551,7 @@ fn save_snow(sc: &scene::Scene) {
     b.extend_from_slice(b"NKR2"); // format id, kept from the earlier build
     b.extend_from_slice(&w.to_le_bytes());
     b.extend_from_slice(&cw.to_le_bytes());
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     b.extend_from_slice(&now.to_le_bytes());
     b.extend_from_slice(&(dep.len() as u32).to_le_bytes());
     for d in dep {
@@ -570,10 +575,7 @@ fn load_snow(sc: &mut scene::Scene, melt: bool, s: f32) {
         return;
     }
     let dep: Vec<f32> = (0..n).map(|i| f(24 + i * 4)).collect();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(ts);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(ts);
     let hours = now.saturating_sub(ts) as f32 / 3600.0;
     let melt_px = if melt { hours * 9.0 * s } else { 0.0 };
     sc.load_snow(w, cw, &dep, melt_px);
@@ -684,8 +686,20 @@ fn main() {
         HICON_TRAY.with(|c| c.set(icon::make_icon().0 as isize));
 
         // hidden window: tray icon, session / power / display / device notifications
-        let Ok(ctl) = CreateWindowExW(WS_EX_TOOLWINDOW, CTL_CLASS, w!("Snowtop"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None)
-        else {
+        let Ok(ctl) = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            CTL_CLASS,
+            w!("Snowtop"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(hinst),
+            None,
+        ) else {
             return;
         };
         CTL.with(|c| c.set(ctl.0 as isize));
@@ -717,7 +731,9 @@ fn main() {
         let _ = WTSRegisterSessionNotification(ctl, NOTIFY_FOR_THIS_SESSION);
         let _ = RegisterPowerSettingNotification(HANDLE(ctl.0), &GUID_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
 
-        let timer = CreateWaitableTimerExW(None, PCWSTR::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0).ok();
+        let timer =
+            CreateWaitableTimerExW(None, PCWSTR::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0)
+                .ok();
 
         let mut last = Instant::now();
         let mut t_state = 0.0f32;
@@ -865,7 +881,8 @@ fn main() {
             if t_top <= 0.0 {
                 t_top = 2.0;
                 for l in &layers {
-                    let _ = SetWindowPos(l.win.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ =
+                        SetWindowPos(l.win.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
             }
 

@@ -78,15 +78,54 @@ pub const DEFAULT: Settings = Settings {
 
 const N: usize = 23;
 const NAMES: [&str; N] = [
-    "Density", "FlakeSize", "Wind", "PileOnTaskbar", "PileOnWindows", "PileMax", "KeepSnow", "Melt",
-    "Fireplace", "Tree", "Snowman", "Side", "DecoSize", "HoverFade", "Lights", "Glow", "Santa",
-    "Lighting", "LightingBrightness", "Fps", "Battery", "Paused", "AllDisplays",
+    "Density",
+    "FlakeSize",
+    "Wind",
+    "PileOnTaskbar",
+    "PileOnWindows",
+    "PileMax",
+    "KeepSnow",
+    "Melt",
+    "Fireplace",
+    "Tree",
+    "Snowman",
+    "Side",
+    "DecoSize",
+    "HoverFade",
+    "Lights",
+    "Glow",
+    "Santa",
+    "Lighting",
+    "LightingBrightness",
+    "Fps",
+    "Battery",
+    "Paused",
+    "AllDisplays",
 ];
 /// Value names of the earlier private build, same order (it had no "AllDisplays").
 const OLD_NAMES: [&str; N - 1] = [
-    "Yogunluk", "Boyut", "Ruzgar", "Yer", "Pencere", "KarYuk", "Kaydet", "Erime", "Somine", "Agac",
-    "KardanAdam", "Taraf", "DekorBoyut", "Saydam", "Isik", "Parlama", "NoelBaba", "Klavye",
-    "KlavyeParlak", "FPS", "Pil", "Duraklat",
+    "Yogunluk",
+    "Boyut",
+    "Ruzgar",
+    "Yer",
+    "Pencere",
+    "KarYuk",
+    "Kaydet",
+    "Erime",
+    "Somine",
+    "Agac",
+    "KardanAdam",
+    "Taraf",
+    "DekorBoyut",
+    "Saydam",
+    "Isik",
+    "Parlama",
+    "NoelBaba",
+    "Klavye",
+    "KlavyeParlak",
+    "FPS",
+    "Pil",
+    "Duraklat",
 ];
 const VERSION_VALUE: &str = "Version";
 const SETTINGS_VERSION: u32 = 1;
@@ -95,10 +134,29 @@ impl Settings {
     fn to_arr(self) -> [u32; N] {
         let b = |x: bool| x as u32;
         [
-            self.density, self.flake_size, self.wind, b(self.ground), b(self.caps), self.pile_max,
-            b(self.save_snow), b(self.melt), b(self.fireplace), b(self.tree), b(self.snowman),
-            self.side, self.deco_size, b(self.hover_fade), self.lights, b(self.glow), self.santa,
-            self.kb, self.kb_bright, self.fps, self.battery, b(self.paused), b(self.all_displays),
+            self.density,
+            self.flake_size,
+            self.wind,
+            b(self.ground),
+            b(self.caps),
+            self.pile_max,
+            b(self.save_snow),
+            b(self.melt),
+            b(self.fireplace),
+            b(self.tree),
+            b(self.snowman),
+            self.side,
+            self.deco_size,
+            b(self.hover_fade),
+            self.lights,
+            b(self.glow),
+            self.santa,
+            self.kb,
+            self.kb_bright,
+            self.fps,
+            self.battery,
+            b(self.paused),
+            b(self.all_displays),
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -310,9 +368,7 @@ pub fn repair_autostart() {
 }
 
 fn local_dir(name: &str) -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     base.join(name)
 }
 

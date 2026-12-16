@@ -190,10 +190,7 @@ pub fn probe() -> usize {
         hid_paths()
             .iter()
             .filter(|p| {
-                open(p, false)
-                    .map(Handle)
-                    .and_then(|h| preparsed(h.0))
-                    .is_some_and(|(_, caps)| is_lamp_array(&caps))
+                open(p, false).map(Handle).and_then(|h| preparsed(h.0)).is_some_and(|(_, caps)| is_lamp_array(&caps))
             })
             .count()
     }
@@ -270,10 +267,9 @@ fn slots_of(fs: &[Field], usage: u16) -> Option<(Slots, usize)> {
     let v = find(fs, C_MULTI, usage);
     match v.as_slice() {
         [] => None,
-        [f] if f.count > 1 => Some((
-            Slots::Array { link: f.link, usage, bits: f.bits, count: f.count as usize },
-            f.count as usize,
-        )),
+        [f] if f.count > 1 => {
+            Some((Slots::Array { link: f.link, usage, bits: f.bits, count: f.count as usize }, f.count as usize))
+        }
         _ => Some((Slots::Each(v.iter().map(|f| f.index).collect()), v.len())),
     }
 }
@@ -348,7 +344,16 @@ impl Dev {
         let base = self.buf.clone();
         let mut d = [HIDP_DATA { DataIndex: index, Reserved: 0, Anonymous: HIDP_DATA_0 { RawValue: 1 } }];
         let mut n = 1u32;
-        if ffi::HidP_SetData(HidP_Feature, d.as_mut_ptr(), &mut n, self.pre.0, self.buf.as_mut_ptr(), self.buf.len() as u32).is_err() {
+        if ffi::HidP_SetData(
+            HidP_Feature,
+            d.as_mut_ptr(),
+            &mut n,
+            self.pre.0,
+            self.buf.as_mut_ptr(),
+            self.buf.len() as u32,
+        )
+        .is_err()
+        {
             return usize::MAX;
         }
         self.buf
@@ -385,11 +390,9 @@ impl Dev {
         for (k, name) in ["lamp id", "red", "green", "blue", "intensity"].iter().enumerate() {
             let sl = if k == 0 { self.rep.ids.clone() } else { self.rep.rgbi[k - 1].clone() };
             let txt = match sl {
-                Slots::Each(idx) => idx
-                    .iter()
-                    .map(|&i| (self.field_pos(id, i) / 8).to_string())
-                    .collect::<Vec<_>>()
-                    .join(","),
+                Slots::Each(idx) => {
+                    idx.iter().map(|&i| (self.field_pos(id, i) / 8).to_string()).collect::<Vec<_>>().join(",")
+                }
                 Slots::Array { count, bits, .. } => format!("array of {count} x {bits} bits"),
             };
             o.push_str(&format!("    {name}: {txt}\r\n"));
@@ -408,9 +411,7 @@ impl Dev {
 
     unsafe fn value(&self, link: u16, usage: u16) -> Option<u32> {
         let mut v = 0u32;
-        HidP_GetUsageValue(HidP_Feature, PAGE, Some(link), usage, &mut v, self.pre.0, &self.buf)
-            .is_ok()
-            .then_some(v)
+        HidP_GetUsageValue(HidP_Feature, PAGE, Some(link), usage, &mut v, self.pre.0, &self.buf).is_ok().then_some(v)
     }
 
     unsafe fn put(&mut self) -> bool {
@@ -434,8 +435,15 @@ impl Dev {
                     .map(|(&v, &i)| HIDP_DATA { DataIndex: i, Reserved: 0, Anonymous: HIDP_DATA_0 { RawValue: v } })
                     .collect();
                 let mut n = data.len() as u32;
-                ffi::HidP_SetData(HidP_Feature, data.as_mut_ptr(), &mut n, self.pre.0, self.buf.as_mut_ptr(), self.buf.len() as u32)
-                    .is_ok()
+                ffi::HidP_SetData(
+                    HidP_Feature,
+                    data.as_mut_ptr(),
+                    &mut n,
+                    self.pre.0,
+                    self.buf.as_mut_ptr(),
+                    self.buf.len() as u32,
+                )
+                .is_ok()
             }
             Slots::Array { link, usage, bits, count } => {
                 let bits = bits as usize;
@@ -448,7 +456,8 @@ impl Dev {
                         }
                     }
                 }
-                HidP_SetUsageValueArray(HidP_Feature, PAGE, Some(link), usage, &packed, self.pre.0, &mut self.buf).is_ok()
+                HidP_SetUsageValueArray(HidP_Feature, PAGE, Some(link), usage, &packed, self.pre.0, &mut self.buf)
+                    .is_ok()
             }
         }
     }
@@ -616,10 +625,7 @@ impl Kb {
         let (tx, rx) = channel();
         let shared: Shared = Arc::new(Mutex::new(None));
         let sh = shared.clone();
-        let th = std::thread::Builder::new()
-            .name("lighting".into())
-            .spawn(move || worker(rx, sh))
-            .ok();
+        let th = std::thread::Builder::new().name("lighting".into()).spawn(move || worker(rx, sh)).ok();
         Kb { tx, shared, layout: None, th, active: false }
     }
 
@@ -721,7 +727,11 @@ pub fn diag() -> String {
             found += 1;
             let s = String::from_utf16_lossy(p).to_lowercase();
             let (vid, pid) = vid_pid(&s);
-            let _ = writeln!(o, "\r\nDevice {found}: VID {vid:04X} PID {pid:04X}, feature report {} bytes\r", caps.FeatureReportByteLength);
+            let _ = writeln!(
+                o,
+                "\r\nDevice {found}: VID {vid:04X} PID {pid:04X}, feature report {} bytes\r",
+                caps.FeatureReportByteLength
+            );
             let fs = fields(&feature_value_caps(&pre, &caps));
             let _ = writeln!(o, "  Fields (report id, collection usage, usage, data index, count x bits):\r");
             for f in &fs {
@@ -754,7 +764,11 @@ pub fn diag() -> String {
                     let _ = write!(o, "  Multi-update byte offsets, in slot order:\r\n{}", d.slot_bytes());
                     if d.lamps.len() >= 2 && d.build_multi(&[0, 1], &[[0x11, 0x22, 0x33], [0x44, 0x55, 0x66]], true) {
                         let hex: Vec<String> = d.buf.iter().map(|b| format!("{b:02X}")).collect();
-                        let _ = writeln!(o, "  Sample update (lamp 0 = 112233, lamp 1 = 445566; not sent):\r\n    {}\r", hex.join(" "));
+                        let _ = writeln!(
+                            o,
+                            "  Sample update (lamp 0 = 112233, lamp 1 = 445566; not sent):\r\n    {}\r",
+                            hex.join(" ")
+                        );
                     }
                     let keys = d.lamps.iter().filter(|l| l.key).count();
                     let _ = writeln!(o, "  Lamps: {} ({} keys, {} other)\r", d.lamps.len(), keys, d.lamps.len() - keys);

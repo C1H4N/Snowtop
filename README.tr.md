@@ -10,7 +10,7 @@ arada bir de Noel Baba'nın kızağı ekranın üstünden geçer.
 
 [**Snowtop.exe'yi indir**](https://github.com/C1H4N/Snowtop/releases/latest) · [English](README.md)
 
-<!-- DEMO: temiz bir test masaüstünde kaydedilmiş assets/demo.gif buraya -->
+<img src="assets/demo.gif" width="820" alt="Masaüstüne yağan, bir pencerenin ve görev çubuğunun üstünde biriken kar; şömine, yılbaşı ağacı, kardan adam ve geçen Noel Baba kızağı">
 
 </div>
 
@@ -23,6 +23,8 @@ arada bir de Noel Baba'nın kızağı ekranın üstünden geçer.
 - **Klavye ve RGB ışıklar (isteğe bağlı).** Windows Dinamik Aydınlatma'yı destekleyen cihazlar ateşle titreyebilir, ağaç ışıklarıyla parıldayabilir, Noel Baba geçerken altın rengine dönebilir. Varsayılan olarak kapalı.
 - **Fareyle süpür.** Fareyi görev çubuğundaki ya da bir penceredeki karın içinden hızlıca yana doğru geçirince kar savrulur; boşluk yeni yağan karla dolar.
 - **Yoluna çıkmaz.** Tıklamalar her zaman alttaki pencereye geçer. Fare süslerin üstüne gelince saydamlaşırlar. Oyunda, tam ekran videoda, sunumda ve kilit ekranında her şey gizlenir.
+
+<p align="center"><img src="assets/demo-fireplace.gif" width="480" alt="Alevleri titreyen şömine ve ışıkları yanıp sönen yılbaşı ağacının yakın görünümü"></p>
 
 ## Kaynak kullanımı
 

@@ -15,7 +15,7 @@ the tree lights blink, and every now and then Santa's sleigh flies across the sc
 
 [**Download Snowtop.exe**](https://github.com/C1H4N/Snowtop/releases/latest) · [Türkçe](README.tr.md)
 
-<!-- DEMO: add assets/demo.gif here, recorded on a clean test desktop -->
+<img src="assets/demo.gif" width="820" alt="Snow falling on a desktop, piling up on a window and above the taskbar, with a fireplace, a Christmas tree, a snowman and Santa's sleigh flying by">
 
 </div>
 
@@ -28,6 +28,8 @@ the tree lights blink, and every now and then Santa's sleigh flies across the sc
 - **Keyboard and RGB lighting (optional).** Devices that support Windows Dynamic Lighting can flicker with the fire, twinkle with the tree lights and flash gold when Santa passes. Off by default.
 - **Sweep it away.** Swipe the mouse quickly sideways through the snow on the taskbar or on a window and it flies off; the gap fills up again with fresh snow.
 - **Stays out of your way.** Every click goes through to what's underneath. Decorations fade when your mouse is over them. Everything hides in games, full-screen videos, presentations and on the lock screen.
+
+<p align="center"><img src="assets/demo-fireplace.gif" width="480" alt="Close-up of the fireplace with a flickering fire and blinking bulbs next to the lit Christmas tree"></p>
 
 ## Light on resources
 

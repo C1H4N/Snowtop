@@ -196,6 +196,7 @@ const KEY: PCWSTR = w!("Software\\Snowtop");
 const OLD_KEY: PCWSTR = w!("Software\\NoelKar");
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("Snowtop");
+const OLD_RUN_VALUE: PCWSTR = w!("NoelKar");
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -299,6 +300,13 @@ fn migrate(a: &mut [u32; N]) {
         let _ = std::fs::create_dir_all(data_dir());
         let _ = std::fs::copy(old, new);
     }
+    // its autostart entry becomes Snowtop's, so the two never start side by side
+    if run_value_of(OLD_RUN_VALUE).is_some() {
+        unsafe {
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, OLD_RUN_VALUE);
+        }
+        set_autostart(true);
+    }
 }
 
 pub fn get() -> Settings {
@@ -314,13 +322,17 @@ pub fn set(s: Settings) {
 }
 
 fn run_value() -> Option<String> {
+    run_value_of(RUN_VALUE)
+}
+
+fn run_value_of(name: PCWSTR) -> Option<String> {
     unsafe {
         let mut buf = [0u16; 1024];
         let mut sz = (buf.len() * 2) as u32;
         let r = RegGetValueW(
             HKEY_CURRENT_USER,
             RUN,
-            RUN_VALUE,
+            name,
             RRF_RT_REG_SZ,
             None,
             Some(buf.as_mut_ptr() as *mut _),

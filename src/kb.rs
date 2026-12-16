@@ -184,15 +184,21 @@ fn is_lamp_array(caps: &HIDP_CAPS) -> bool {
     caps.UsagePage == PAGE && caps.Usage == U_LAMP_ARRAY
 }
 
-/// Number of LampArray collections on this PC. Query-only: nothing is opened for writing.
-pub fn probe() -> usize {
+/// Is this HID collection a LampArray? Query-only: nothing is opened for writing.
+unsafe fn lamp_array_at(path: &[u16]) -> bool {
+    open(path, false).map(Handle).and_then(|h| preparsed(h.0)).is_some_and(|(_, caps)| is_lamp_array(&caps))
+}
+
+/// Device paths of the LampArray collections on this PC, sorted. Query-only.
+pub fn probe() -> Vec<String> {
     unsafe {
-        hid_paths()
+        let mut v: Vec<String> = hid_paths()
             .iter()
-            .filter(|p| {
-                open(p, false).map(Handle).and_then(|h| preparsed(h.0)).is_some_and(|(_, caps)| is_lamp_array(&caps))
-            })
-            .count()
+            .filter(|p| lamp_array_at(p))
+            .map(|p| String::from_utf16_lossy(&p[..p.len().saturating_sub(1)]).to_lowercase())
+            .collect();
+        v.sort();
+        v
     }
 }
 
@@ -306,8 +312,13 @@ struct Dev {
     buf: Vec<u8>,
     lamps: Layout,
     controlled: bool,
+    /// colours last sent; empty means "send every lamp next time"
     last: Vec<[u8; 3]>,
+    /// consecutive failed updates; after a few the device is left alone
+    fails: u32,
 }
+
+const MAX_FAILS: u32 = 3;
 
 impl Dev {
     unsafe fn open(path: &[u16]) -> Option<Dev> {
@@ -325,12 +336,17 @@ impl Dev {
             lamps: Vec::new(),
             controlled: false,
             last: Vec::new(),
+            fails: 0,
         };
         if d.buf.len() < 2 {
             return None;
         }
         d.order_slots();
         if !d.read_lamps() {
+            return None;
+        }
+        // a device whose update report can't be built is never driven
+        if !d.build_multi(&[0], &[[0, 0, 0]], true) {
             return None;
         }
         Some(d)
@@ -521,12 +537,14 @@ impl Dev {
         self.last.clear();
     }
 
-    /// Ask again now and then, in case another app (vendor tool, G-Helper) took control back.
+    /// Ask again now and then, in case another app (vendor tool, G-Helper, Windows) took
+    /// control back. Every lamp is sent again, since the other app may have changed them.
     fn reassert(&mut self) {
         if self.controlled {
             unsafe {
                 self.autonomous(false);
             }
+            self.last.clear();
         }
     }
 
@@ -559,6 +577,9 @@ impl Dev {
 
     /// Sends only the lamps whose colour changed.
     fn send(&mut self, colors: &[[u8; 3]]) {
+        if self.fails >= MAX_FAILS {
+            return; // not answering: leave it alone until it is plugged in again
+        }
         if !self.controlled {
             self.take_control();
         }
@@ -578,11 +599,17 @@ impl Dev {
         for (ci, chunk) in changed.chunks(slots).enumerate() {
             let ok = unsafe { self.build_multi(chunk, colors, ci + 1 == chunks) && self.put() };
             if !ok {
-                // the device was unplugged or reset: take control again next time
-                self.controlled = false;
+                // send everything again next time; `controlled` stays set so that
+                // release() still hands the device back
+                self.fails += 1;
+                self.last.clear();
+                if self.fails >= MAX_FAILS {
+                    self.release();
+                }
                 return;
             }
         }
+        self.fails = 0;
         for &i in &changed {
             self.last[i] = colors[i];
         }
@@ -595,9 +622,9 @@ impl Drop for Dev {
     }
 }
 
-/// Opens every LampArray device.
+/// Opens every LampArray device (other HID devices are only looked at, never opened for writing).
 unsafe fn open_all() -> Vec<Dev> {
-    hid_paths().iter().filter_map(|p| Dev::open(p)).collect()
+    hid_paths().iter().filter(|p| lamp_array_at(p)).filter_map(|p| Dev::open(p)).collect()
 }
 
 // ---------- Worker thread ----------
@@ -616,6 +643,8 @@ pub struct Kb {
     shared: Shared,
     layout: Option<Arc<Vec<Layout>>>,
     th: Option<JoinHandle<()>>,
+    /// signalled when the worker has let go of the devices
+    done: Receiver<()>,
     active: bool,
 }
 
@@ -623,10 +652,17 @@ impl Kb {
     /// Starts the worker; it opens the devices and reads their lamp layout in the background.
     pub fn start() -> Kb {
         let (tx, rx) = channel();
+        let (done_tx, done) = channel();
         let shared: Shared = Arc::new(Mutex::new(None));
         let sh = shared.clone();
-        let th = std::thread::Builder::new().name("lighting".into()).spawn(move || worker(rx, sh)).ok();
-        Kb { tx, shared, layout: None, th, active: false }
+        let th = std::thread::Builder::new()
+            .name("lighting".into())
+            .spawn(move || {
+                worker(rx, sh);
+                let _ = done_tx.send(());
+            })
+            .ok();
+        Kb { tx, shared, layout: None, th, done, active: false }
     }
 
     /// Lamp layout of each device, once the worker has opened them.
@@ -660,10 +696,14 @@ impl Kb {
 }
 
 impl Drop for Kb {
+    /// Gives the worker a moment to hand the devices back, but never hangs the app on a
+    /// device that stopped answering.
     fn drop(&mut self) {
         let _ = self.tx.send(Msg::Quit);
         if let Some(t) = self.th.take() {
-            let _ = t.join();
+            if self.done.recv_timeout(std::time::Duration::from_secs(2)).is_ok() {
+                let _ = t.join();
+            }
         }
     }
 }

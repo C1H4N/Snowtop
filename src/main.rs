@@ -16,9 +16,10 @@ mod settings;
 mod winscan;
 
 use std::cell::{Cell, RefCell};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
@@ -96,6 +97,8 @@ struct Geo {
     h: i32,
     s: f32,
     primary: bool,
+    /// the whole display, for the full-screen check
+    mon: RECT,
 }
 
 /// The overlay covers the display's work area, so snow piles up against the taskbar
@@ -118,7 +121,15 @@ unsafe fn geo_of(hm: HMONITOR) -> Option<Geo> {
         // counts as full screen, so stay one pixel short
         h -= 1;
     }
-    Some(Geo { x: wa.left, y: wa.top, w, h, s: dx as f32 / 96.0, primary: mi.dwFlags & MONITORINFOF_PRIMARY != 0 })
+    Some(Geo {
+        x: wa.left,
+        y: wa.top,
+        w,
+        h,
+        s: dx as f32 / 96.0,
+        primary: mi.dwFlags & MONITORINFOF_PRIMARY != 0,
+        mon: m,
+    })
 }
 
 unsafe extern "system" fn monitor_cb(hm: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> BOOL {
@@ -164,6 +175,7 @@ struct Layer {
     comp: comp::Comp,
     win: Win,
     geo: Geo,
+    shown: bool,
 }
 
 unsafe fn layer_window(hinst: HINSTANCE, g: &Geo) -> Option<HWND> {
@@ -196,7 +208,7 @@ unsafe fn build_layers(hinst: HINSTANCE, geos: &[Geo], st: settings::Settings, s
             continue;
         };
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        out.push(Layer { scene, comp, win, geo: *g });
+        out.push(Layer { scene, comp, win, geo: *g, shown: true });
     }
     out
 }
@@ -499,41 +511,76 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 
 // ---------- State ----------
 
-/// A game, video or other app is full screen on any display.
-unsafe fn fullscreen_active() -> bool {
+fn ignored_class(cls: &str) -> bool {
+    matches!(cls, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "SnowtopCtl" | "SnowtopLayer")
+}
+
+unsafe fn class_of(h: HWND) -> String {
+    let mut buf = [0u16; 64];
+    let n = GetClassNameW(h, &mut buf);
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// The rectangle of the display this window covers completely, unless it is a maximized
+/// window (with an auto-hide taskbar those cover the whole display too).
+unsafe fn covered_display(h: HWND) -> Option<RECT> {
+    if IsZoomed(h).as_bool() {
+        return None;
+    }
+    let mut r = RECT::default();
+    GetWindowRect(h, &mut r).ok()?;
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+        return None;
+    }
+    let m = mi.rcMonitor;
+    (r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom).then_some(m)
+}
+
+/// The app in front is full screen (a game, a video, a presentation): everything pauses.
+unsafe fn fullscreen_foreground() -> bool {
     if let Ok(st) = SHQueryUserNotificationState() {
         if st == QUNS_RUNNING_D3D_FULL_SCREEN || st == QUNS_PRESENTATION_MODE || st == QUNS_BUSY {
             return true;
         }
     }
     let fg = GetForegroundWindow();
-    if fg.0.is_null() {
-        return false;
+    !fg.0.is_null() && !ignored_class(&class_of(fg)) && covered_display(fg).is_some()
+}
+
+unsafe extern "system" fn window_cb(h: HWND, lp: LPARAM) -> BOOL {
+    let v = &mut *(lp.0 as *mut Vec<HWND>);
+    v.push(h);
+    BOOL(1)
+}
+
+/// Displays that show a full-screen window which is not in front, such as a video on the
+/// second display while you work on the first. Snow stays off those displays.
+unsafe fn covered_displays() -> Vec<RECT> {
+    let mut hs: Vec<HWND> = Vec::with_capacity(128);
+    let _ = EnumWindows(Some(window_cb), LPARAM(&mut hs as *mut _ as isize));
+    let mut out = Vec::new();
+    for h in hs {
+        if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() || GetWindowTextLengthW(h) == 0 {
+            continue;
+        }
+        // tool windows and click-through overlays (Snowtop itself, game overlays) don't count
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+        if ex & (WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0) != 0 {
+            continue;
+        }
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+        if cloaked != 0 || ignored_class(&class_of(h)) {
+            continue;
+        }
+        if let Some(m) = covered_display(h) {
+            if !out.contains(&m) {
+                out.push(m);
+            }
+        }
     }
-    let mut buf = [0u16; 64];
-    let n = GetClassNameW(fg, &mut buf);
-    let cls = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-    if matches!(
-        cls.as_str(),
-        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "SnowtopCtl" | "SnowtopLayer"
-    ) {
-        return false;
-    }
-    // a maximized window is not full screen, even when it covers the whole display
-    // (auto-hide taskbar)
-    if IsZoomed(fg).as_bool() {
-        return false;
-    }
-    let mut r = RECT::default();
-    if GetWindowRect(fg, &mut r).is_err() {
-        return false;
-    }
-    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-    if !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
-        return false;
-    }
-    let m = mi.rcMonitor;
-    r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    out
 }
 
 unsafe fn on_ac_power() -> bool {
@@ -725,19 +772,18 @@ fn main() {
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(12345);
         let mut applied = settings::get();
+        // if no overlay can be created yet (graphics driver busy), the loop keeps trying
         let mut layers = build_layers(hinst, &displays(applied.all_displays), applied, seed);
-        if layers.is_empty() {
-            let _ = DestroyWindow(ctl);
-            return;
-        }
         if applied.save_snow {
-            let s = layers[0].geo.s;
-            load_snow(&mut layers[0].scene, applied.melt, s);
+            if let Some(l) = layers.first_mut() {
+                let s = l.geo.s;
+                load_snow(&mut l.scene, applied.melt, s);
+            }
         }
 
-        let mut kb_found = kb::probe() > 0;
-        KB_FOUND.with(|c| c.set(kb_found));
-        let mut kb: Option<kb::Kb> = (applied.kb > 0 && kb_found).then(kb::Kb::start);
+        let mut lamp_arrays = kb::probe();
+        KB_FOUND.with(|c| c.set(!lamp_arrays.is_empty()));
+        let mut kb: Option<kb::Kb> = (applied.kb > 0 && !lamp_arrays.is_empty()).then(kb::Kb::start);
 
         tray_add(ctl);
         if first_run {
@@ -759,15 +805,17 @@ fn main() {
         let mut t_save = 60.0f32;
         let mut t_status = 3.0f32;
         let mut t_trim = 8.0f32;
-        let mut t_rebuild = 0.0f32;
-        let mut t_dev = 0.0f32;
-        let mut visible = true;
-        let mut hidden = false;
+        let mut retry_at = Instant::now() + Duration::from_secs(5);
+        let mut dev_due: Option<Instant> = None;
+        // everything paused (game, lock screen, ...) and the windows already hidden
+        let mut stop_all = false;
+        let mut all_hidden = false;
+        let mut covered: Vec<RECT> = Vec::new();
         let mut on_ac = true;
         let mut idle = 0.0f32;
         let mut kb_buf: Vec<[u8; 3]> = Vec::new();
 
-        'main: loop {
+        loop {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == WM_QUIT {
@@ -784,8 +832,7 @@ fn main() {
             if fl.geo_changed {
                 set_flags(|f| f.geo_changed = false);
                 let g2 = displays(applied.all_displays);
-                let same = g2.len() == layers.len() && g2.iter().zip(&layers).all(|(a, l)| a.primary == l.geo.primary);
-                if same {
+                if g2.len() == layers.len() {
                     for (g, l) in g2.iter().zip(layers.iter_mut()) {
                         if *g != l.geo {
                             let _ = SetWindowPos(l.win.0, Some(HWND_TOPMOST), g.x, g.y, g.w, g.h, SWP_NOACTIVATE);
@@ -795,20 +842,14 @@ fn main() {
                     }
                 } else {
                     rebuild(hinst, &mut layers, applied, seed);
-                    if layers.is_empty() {
-                        break;
-                    }
-                    visible = true;
+                    all_hidden = false;
                 }
             }
             let cur = settings::get();
             if cur != applied {
                 if cur.all_displays != applied.all_displays {
                     rebuild(hinst, &mut layers, cur, seed);
-                    if layers.is_empty() {
-                        break;
-                    }
-                    visible = true;
+                    all_hidden = false;
                 } else {
                     for l in layers.iter_mut() {
                         l.scene.apply(&l.comp, cur);
@@ -816,11 +857,13 @@ fn main() {
                 }
                 if cur.kb == 0 {
                     kb = None; // releases the device and closes it
-                } else if kb.is_none() && kb_found {
+                } else if kb.is_none() && !lamp_arrays.is_empty() {
                     kb = Some(kb::Kb::start());
                 }
                 if cur.save_snow && !applied.save_snow {
-                    save_snow(&layers[0].scene);
+                    if let Some(l) = layers.first() {
+                        save_snow(&l.scene);
+                    }
                 }
                 applied = cur;
             }
@@ -832,29 +875,45 @@ fn main() {
             }
             if fl.summon {
                 set_flags(|f| f.summon = false);
-                let l = &mut layers[0];
-                l.scene.summon_santa(&l.comp);
+                if let Some(l) = layers.first_mut() {
+                    l.scene.summon_santa(&l.comp);
+                }
             }
             if fl.dev_changed {
                 set_flags(|f| f.dev_changed = false);
-                t_dev = 2.0; // wait until the device settles
+                dev_due = Some(Instant::now() + Duration::from_secs(2)); // let the device settle
+            }
+            if dev_due.is_some_and(|t| Instant::now() >= t) {
+                dev_due = None;
+                let now = kb::probe();
+                if now != lamp_arrays {
+                    // a lighting device was plugged in or removed
+                    lamp_arrays = now;
+                    KB_FOUND.with(|c| c.set(!lamp_arrays.is_empty()));
+                    if applied.kb > 0 {
+                        kb = None;
+                        if !lamp_arrays.is_empty() {
+                            kb = Some(kb::Kb::start());
+                        }
+                    }
+                }
             }
 
             let frame_start = Instant::now();
             let dt = (frame_start - last).as_secs_f32().min(0.1);
             last = frame_start;
 
-            if t_dev > 0.0 {
-                t_dev -= dt;
-                if t_dev <= 0.0 {
-                    kb_found = kb::probe() > 0;
-                    KB_FOUND.with(|c| c.set(kb_found));
-                    if applied.kb > 0 {
-                        kb = None;
-                        if kb_found {
-                            kb = Some(kb::Kb::start());
-                        }
-                    }
+            if layers.is_empty() {
+                // no overlay yet (graphics driver reset, displays switching): try again
+                if Instant::now() >= retry_at {
+                    retry_at = Instant::now() + Duration::from_secs(5);
+                    rebuild(hinst, &mut layers, applied, seed);
+                    all_hidden = false;
+                }
+                if layers.is_empty() {
+                    let _ = MsgWaitForMultipleObjects(None, false, 500, QS_ALLINPUT);
+                    last = Instant::now();
+                    continue;
                 }
             }
 
@@ -863,18 +922,20 @@ fn main() {
                 t_state = 0.5;
                 on_ac = on_ac_power();
                 idle = idle_secs();
-                hidden = applied.paused
+                stop_all = applied.paused
                     || fl.locked
                     || fl.display_off
                     || (applied.battery == 2 && !on_ac)
-                    || fullscreen_active();
+                    || fullscreen_foreground();
+                covered = if layers.len() > 1 && !stop_all { covered_displays() } else { Vec::new() };
             }
-            if hidden {
-                if visible {
-                    for l in &layers {
+            if stop_all {
+                if !all_hidden {
+                    for l in layers.iter_mut() {
                         let _ = ShowWindow(l.win.0, SW_HIDE);
+                        l.shown = false;
                     }
-                    visible = false;
+                    all_hidden = true;
                     if let Some(k) = kb.as_mut() {
                         k.release(); // the keyboard goes back to its own effect
                     }
@@ -886,17 +947,20 @@ fn main() {
                 t_state = 0.0;
                 last = Instant::now();
                 continue;
-            } else if !visible {
-                for l in &layers {
-                    let _ = ShowWindow(l.win.0, SW_SHOWNOACTIVATE);
+            }
+            all_hidden = false;
+            for l in layers.iter_mut() {
+                let show = !covered.contains(&l.geo.mon);
+                if show != l.shown {
+                    let _ = ShowWindow(l.win.0, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
+                    l.shown = show;
                 }
-                visible = true;
             }
 
             t_top -= dt;
             if t_top <= 0.0 {
                 t_top = 2.0;
-                for l in &layers {
+                for l in layers.iter().filter(|l| l.shown) {
                     let _ =
                         SetWindowPos(l.win.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
@@ -904,30 +968,28 @@ fn main() {
 
             let mut cp = POINT::default();
             let _ = GetCursorPos(&mut cp);
-            for l in layers.iter_mut() {
+            for l in layers.iter_mut().filter(|l| l.shown) {
                 l.scene.update(&l.comp, l.win.0, dt, (cp.x - l.geo.x) as f32, (cp.y - l.geo.y) as f32);
                 l.scene.render(&l.comp, dt);
             }
             // all layers share one device: one commit covers them all
             if layers[0].comp.commit().is_err() {
-                // the graphics driver was updated or reset: start over
-                t_rebuild -= dt;
-                if t_rebuild <= 0.0 {
-                    t_rebuild = 5.0;
-                    layers.clear();
-                    layers = build_layers(hinst, &displays(applied.all_displays), applied, seed);
-                    if layers.is_empty() {
-                        break 'main;
-                    }
-                    visible = true;
+                // the graphics driver was updated or reset: start over, keeping the snow
+                if Instant::now() >= retry_at {
+                    retry_at = Instant::now() + Duration::from_secs(5);
+                    rebuild(hinst, &mut layers, applied, seed);
+                    all_hidden = false;
+                    continue;
                 }
             }
 
             // keyboard and RGB lighting, timed with the main display's scene
             let saver = applied.battery == 1 && !on_ac;
             if let Some(k) = kb.as_mut() {
-                if idle > 300.0 {
-                    k.release(); // not in use: let the keyboard time out on its own
+                if idle > 300.0 || !layers[0].shown {
+                    // not in use, or the main display shows something full screen:
+                    // the keyboard goes back to its own effect
+                    k.release();
                 } else if let Some(lay) = k.layout() {
                     t_kb -= dt;
                     if t_kb <= 0.0 {
@@ -959,7 +1021,7 @@ fn main() {
             t_status -= dt;
             if t_status <= 0.0 {
                 t_status = 30.0;
-                write_status(&layers, &mut kb, kb_found, applied.kb > 0);
+                write_status(&layers, &mut kb, !lamp_arrays.is_empty(), applied.kb > 0);
             }
             t_trim -= dt;
             if t_trim <= 0.0 {
@@ -985,7 +1047,7 @@ fn main() {
                             let _ = MsgWaitForMultipleObjects(Some(&[t]), false, 100, QS_ALLINPUT);
                         }
                     }
-                    None => std::thread::sleep(std::time::Duration::from_secs_f32(remain)),
+                    None => std::thread::sleep(Duration::from_secs_f32(remain)),
                 }
             }
         }

@@ -513,6 +513,11 @@ unsafe fn fullscreen_active() -> bool {
     ) {
         return false;
     }
+    // a maximized window is not full screen, even when it covers the whole display
+    // (auto-hide taskbar)
+    if IsZoomed(fg).as_bool() {
+        return false;
+    }
     let mut r = RECT::default();
     if GetWindowRect(fg, &mut r).is_err() {
         return false;

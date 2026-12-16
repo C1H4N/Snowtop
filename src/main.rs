@@ -301,6 +301,8 @@ unsafe fn show_menu(hwnd: HWND) {
     sep(pile);
     radio(pile, 210, s.pile_max, &t.pile_max);
     sep(pile);
+    radio(pile, 240, s.pile_speed, &t.pile_speed);
+    sep(pile);
     item(pile, 220, t.keep_snow, s.save_snow);
     item(pile, 221, t.melt, s.melt);
     sep(pile);
@@ -384,6 +386,7 @@ fn on_cmd(id: u32) {
         200 => s.ground = !s.ground,
         201 => s.caps = !s.caps,
         210..=213 => s.pile_max = id - 210,
+        240..=243 => s.pile_speed = id - 240,
         220 => s.save_snow = !s.save_snow,
         221 => s.melt = !s.melt,
         230 => set_flags(|f| f.clear_snow = true),
@@ -657,10 +660,10 @@ fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on
     };
     let _ = writeln!(o, "Keyboard & RGB lighting: {light}\r");
     for (i, l) in layers.iter().enumerate() {
-        let (fl, caps, segs, mx) = l.scene.stats();
+        let (fl, caps, segs, mx, fresh) = l.scene.stats();
         let _ = writeln!(
             o,
-            "Display {}: {}x{} at {},{} scale {:.2}; {fl} flakes, {caps} windows with snow ({segs} visible parts), tallest {mx:.1} px\r",
+            "Display {}: {}x{} at {},{} scale {:.2}; {fl} flakes, fresh snow on the taskbar {fresh:.1} px, {caps} windows with snow ({segs} visible parts), tallest {mx:.1} px\r",
             i + 1,
             l.geo.w,
             l.geo.h,

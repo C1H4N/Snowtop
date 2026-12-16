@@ -56,7 +56,7 @@ Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırm
 | Menü | Seçenekler |
 | --- | --- |
 | Kar yağışı | kapalı / az / normal / yoğun / tipi, tane boyutu, rüzgâr |
-| Kar birikintisi | görev çubuğunun üstünde, pencerelerin üstünde, en yüksek seviye, kapatınca sakla, yavaşça erisin, temizle |
+| Kar birikintisi | görev çubuğunun üstünde, pencerelerin üstünde, en yüksek seviye, birikme hızı (yavaş / normal / hızlı / çok hızlı), kapatınca sakla, yavaşça erisin, temizle |
 | Süsler | şömine, yılbaşı ağacı, kardan adam, şömine solda / sağda, boyut, fare yaklaşınca saydamlaş |
 | Işıklar | parıltı / sırayla akan / dönüşümlü / sabit, parlama efekti |
 | Noel Baba | kapalı / seyrek / normal / sık, şimdi çağır |

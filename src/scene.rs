@@ -476,6 +476,10 @@ impl Scene {
     fn pmax(&self) -> f32 {
         [9.0, 15.0, 22.0, 30.0][self.st.pile_max as usize] * self.s
     }
+    /// How much snow one landing flake adds (the "piles up" setting).
+    fn pile_rate(&self) -> f32 {
+        [0.4, 1.0, 2.5, 6.0][self.st.pile_speed as usize]
+    }
     fn cmax(&self) -> f32 {
         [5.0, 8.0, 12.0, 16.0][self.st.pile_max as usize] * self.s
     }
@@ -501,11 +505,13 @@ impl Scene {
         self.motion > 0.0
     }
 
-    /// For the status file: (flakes, windows with snow, visible snow parts, tallest window snow in px)
-    pub fn stats(&self) -> (usize, usize, usize, f32) {
+    /// For the status file: (flakes, windows with snow, visible snow parts, tallest window snow in px,
+    /// average fresh snow on the taskbar pile in px)
+    pub fn stats(&self) -> (usize, usize, usize, f32, f32) {
         let segs: usize = self.caps.iter().map(|c| c.ivs.len()).sum();
         let mx = self.caps.iter().flat_map(|c| c.h.iter()).fold(0.0f32, |a, &b| a.max(b));
-        (self.flakes.len(), self.caps.len(), segs, mx)
+        let fresh = if self.dep.is_empty() { 0.0 } else { self.dep.iter().sum::<f32>() / self.dep.len() as f32 };
+        (self.flakes.len(), self.caps.len(), segs, mx, fresh)
     }
 
     // ---------- Setup ----------
@@ -1346,6 +1352,7 @@ impl Scene {
         let cmax = self.cmax();
         let ground_on = self.st.ground;
         let density = self.st.density;
+        let rate = self.pile_rate();
         let rad = 70.0 * s;
         let span = w + 120.0 * s;
         let Scene { flakes, caps, prof, dep, gmax, rng, sprites, snow_changed, .. } = self;
@@ -1374,7 +1381,7 @@ impl Scene {
                             let hv = if j >= 0 && j < len { c.h[j as usize] } else { 0.0 };
                             let top = c.t - hv;
                             if y < top && ny >= top {
-                                let amt = 0.6 * s * (r / (2.0 * s));
+                                let amt = 0.6 * s * (r / (2.0 * s)) * rate;
                                 for kk in -2isize..=2 {
                                     let q = j + kk;
                                     if q >= 0 && q < len {
@@ -1395,7 +1402,7 @@ impl Scene {
                     let i = ((x / cw).round() as isize).clamp(0, prof.len() as isize - 1) as usize;
                     let g = (prof[i] + dep[i]).min(gmax[i]);
                     if ny >= h - g {
-                        let amt = 0.5 * s * (r / (2.0 * s));
+                        let amt = 0.5 * s * (r / (2.0 * s)) * rate;
                         for kk in -3isize..=3 {
                             let q = i as isize + kk;
                             if q < 0 || q >= prof.len() as isize {

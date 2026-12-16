@@ -48,6 +48,8 @@ pub struct Settings {
     pub battery: u32,
     pub paused: bool,
     pub all_displays: bool,
+    /// how fast snow piles up: 0 slow, 1 normal, 2 fast, 3 very fast
+    pub pile_speed: u32,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -74,9 +76,10 @@ pub const DEFAULT: Settings = Settings {
     battery: 1,
     paused: false,
     all_displays: true,
+    pile_speed: 1,
 };
 
-const N: usize = 23;
+const N: usize = 24;
 const NAMES: [&str; N] = [
     "Density",
     "FlakeSize",
@@ -101,9 +104,10 @@ const NAMES: [&str; N] = [
     "Battery",
     "Paused",
     "AllDisplays",
+    "PileSpeed",
 ];
-/// Value names of the earlier private build, same order (it had no "AllDisplays").
-const OLD_NAMES: [&str; N - 1] = [
+/// Value names of the earlier private build, same order (the last two settings are new).
+const OLD_NAMES: [&str; N - 2] = [
     "Yogunluk",
     "Boyut",
     "Ruzgar",
@@ -157,6 +161,7 @@ impl Settings {
             self.battery,
             b(self.paused),
             b(self.all_displays),
+            self.pile_speed,
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -184,6 +189,7 @@ impl Settings {
             battery: a[20].min(2),
             paused: a[21] != 0,
             all_displays: a[22] != 0,
+            pile_speed: a[23].min(3),
         }
     }
 }

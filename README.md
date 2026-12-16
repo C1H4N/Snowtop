@@ -61,7 +61,7 @@ Click the snowflake in the notification area. Running `Snowtop.exe` again also o
 | Menu | Options |
 | --- | --- |
 | Snowfall | off / light / normal / heavy / blizzard, flake size, wind |
-| Snow pile | on the taskbar, on top of windows, maximum height, keep the snow after closing, melt slowly, clear the snow |
+| Snow pile | on the taskbar, on top of windows, maximum height, how fast it piles up (slowly / normally / fast / very fast), keep the snow after closing, melt slowly, clear the snow |
 | Decorations | fireplace, Christmas tree, snowman, fireplace left or right, size, fade under the mouse |
 | Lights | twinkle / chase / alternate / steady, glow |
 | Santa | off / rarely / sometimes / often, call Santa now |

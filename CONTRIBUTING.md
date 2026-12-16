@@ -24,7 +24,8 @@ Before sending a pull request:
 
 ```powershell
 cargo fmt
-cargo clippy --release
+cargo clippy --release --all-targets -- -D warnings
+cargo test --release
 cargo build --release
 ```
 

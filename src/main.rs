@@ -24,7 +24,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
-use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -363,6 +363,7 @@ unsafe fn show_menu(hwnd: HWND) {
 
     let vis = CreatePopupMenu().unwrap_or_default();
     item(vis, 750, t.hide_capture, s.hide_capture);
+    item(vis, 751, t.season_only, s.season_only);
     sub(m, t.visibility, vis);
 
     sep(m);
@@ -422,6 +423,7 @@ fn on_cmd(id: u32) {
         700..=702 => s.fps = id - 700,
         710..=712 => s.battery = id - 710,
         750 => s.hide_capture = !s.hide_capture,
+        751 => s.season_only = !s.season_only,
         800 => s.paused = !s.paused,
         801 => settings::set_autostart(!settings::autostart()),
         802 => s.all_displays = !s.all_displays,
@@ -610,6 +612,16 @@ unsafe fn covered_displays() -> Vec<RECT> {
     out
 }
 
+/// The holidays: December 1 to January 6.
+fn in_holidays(month: u16, day: u16) -> bool {
+    month == 12 || (month == 1 && day <= 6)
+}
+
+unsafe fn holidays_now() -> bool {
+    let t = GetLocalTime();
+    in_holidays(t.wMonth, t.wDay)
+}
+
 unsafe fn on_ac_power() -> bool {
     let mut st = SYSTEM_POWER_STATUS::default();
     if GetSystemPowerStatus(&mut st).is_ok() {
@@ -667,7 +679,7 @@ fn load_snow(sc: &mut scene::Scene, melt: bool, s: f32) {
 }
 
 /// %LOCALAPPDATA%\Snowtop\status.txt: what Snowtop sees, for bug reports.
-fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on: bool) {
+fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on: bool, season_only: bool) {
     use std::fmt::Write;
     let mut o = String::new();
     let _ = writeln!(o, "Snowtop {VERSION}\r");
@@ -685,6 +697,12 @@ fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on
     let _ = writeln!(o, "Keyboard & RGB lighting: {light}\r");
     let hotkey = if HOTKEY_OK.with(|c| c.get()) { HOTKEY_TEXT } else { "unavailable (used by another app)" };
     let _ = writeln!(o, "Pause shortcut: {hotkey}\r");
+    let season = match (season_only, unsafe { holidays_now() }) {
+        (false, _) => "always",
+        (true, true) => "December 1 to January 6 (showing now)",
+        (true, false) => "December 1 to January 6 (waiting)",
+    };
+    let _ = writeln!(o, "Season: {season}\r");
     for (i, l) in layers.iter().enumerate() {
         let (fl, caps, segs, mx, fresh) = l.scene.stats();
         let _ = writeln!(
@@ -841,6 +859,8 @@ fn main() {
         let mut dev_due: Option<Instant> = None;
         // everything paused (game, lock screen, ...) and the windows already hidden
         let mut stop_all = false;
+        // "only during the holidays" is on and it is not the holidays: tell the user once
+        let mut season_told = false;
         let mut all_hidden = false;
         let mut covered: Vec<RECT> = Vec::new();
         let mut on_ac = true;
@@ -959,7 +979,14 @@ fn main() {
                 t_state = 0.5;
                 on_ac = on_ac_power();
                 idle = idle_secs();
+                let off_season = applied.season_only && !holidays_now();
+                if off_season && !season_told {
+                    let t = lang::get();
+                    tray_balloon(ctl, t.season_title, t.season_text);
+                }
+                season_told = off_season;
                 stop_all = applied.paused
+                    || off_season
                     || fl.locked
                     || fl.display_off
                     || (applied.battery == 2 && !on_ac)
@@ -1058,7 +1085,7 @@ fn main() {
             t_status -= dt;
             if t_status <= 0.0 {
                 t_status = 30.0;
-                write_status(&layers, &mut kb, !lamp_arrays.is_empty(), applied.kb > 0);
+                write_status(&layers, &mut kb, !lamp_arrays.is_empty(), applied.kb > 0, applied.season_only);
             }
             t_trim -= dt;
             if t_trim <= 0.0 {
@@ -1098,5 +1125,21 @@ fn main() {
         tray_remove(ctl);
         layers.clear();
         let _ = DestroyWindow(ctl);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_holidays;
+
+    #[test]
+    fn holidays_run_from_december_1_to_january_6() {
+        assert!(in_holidays(12, 1));
+        assert!(in_holidays(12, 31));
+        assert!(in_holidays(1, 1));
+        assert!(in_holidays(1, 6));
+        assert!(!in_holidays(1, 7));
+        assert!(!in_holidays(11, 30));
+        assert!(!in_holidays(7, 15));
     }
 }

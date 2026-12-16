@@ -52,6 +52,8 @@ pub struct Settings {
     pub pile_speed: u32,
     /// keep the overlay out of screenshots, recordings and screen sharing
     pub hide_capture: bool,
+    /// only show the snow from December 1 to January 6
+    pub season_only: bool,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -80,9 +82,10 @@ pub const DEFAULT: Settings = Settings {
     all_displays: true,
     pile_speed: 1,
     hide_capture: false,
+    season_only: false,
 };
 
-const N: usize = 25;
+const N: usize = 26;
 const NAMES: [&str; N] = [
     "Density",
     "FlakeSize",
@@ -109,6 +112,7 @@ const NAMES: [&str; N] = [
     "AllDisplays",
     "PileSpeed",
     "HideFromCapture",
+    "SeasonOnly",
 ];
 /// Value names of the earlier private build, same order (the settings after these are new).
 const OLD_NAMES: [&str; 22] = [
@@ -167,6 +171,7 @@ impl Settings {
             b(self.all_displays),
             self.pile_speed,
             b(self.hide_capture),
+            b(self.season_only),
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -196,6 +201,7 @@ impl Settings {
             all_displays: a[22] != 0,
             pile_speed: a[23].min(3),
             hide_capture: a[24] != 0,
+            season_only: a[25] != 0,
         }
     }
 }

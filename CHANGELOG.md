@@ -11,5 +11,6 @@ First public release.
 - Snow on every display; the decorations and Santa stay on the main one. Works with the taskbar on any edge.
 - Menu in English and Turkish, following the Windows display language.
 - Optionally hidden from screenshots, recordings and screen sharing.
+- Win+Alt+S pauses and resumes the snow from anywhere.
 - Pauses in full-screen games and apps, on the lock screen and while the display is off; draws on the low-power GPU.
 - No network access, no telemetry, no admin rights. Start with Windows is opt-in.

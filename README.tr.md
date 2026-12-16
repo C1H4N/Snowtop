@@ -51,7 +51,7 @@ Gereksinim: Windows 11, 64 bit. Windows 10'da çalışabilir ama test edilmedi.
 
 ## Ayarlar
 
-Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırmak da menüyü açar.
+Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırmak da menüyü açar. **Win+Alt+S** her yerden karı duraklatır ve devam ettirir.
 
 | Menü | Seçenekler |
 | --- | --- |
@@ -63,7 +63,7 @@ Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırm
 | Klavye ve RGB ışıklar | kapalı / sahneyle uyumlu / şömine ateşi / Noel ışıkları / kar, parlaklık (cihaz yoksa gri) |
 | Performans | 20 / 30 / 60 kare/sn, pilde: normal / tasarruf / durdur |
 | Görünürlük | ekran görüntüsünde ve paylaşımda gizle |
-| | Tüm ekranlarda kar (birden çok ekran varsa), Duraklat, Windows açılışında başlat, Kapat |
+| | Tüm ekranlarda kar (birden çok ekran varsa), Duraklat (**Win+Alt+S**), Windows açılışında başlat, Kapat |
 
 Menü, Windows'un görüntü diline göre Türkçe ya da İngilizce açılır.
 
@@ -141,7 +141,6 @@ cargo build --release
 **Düşündüğümüz fikirler** (benzer uygulamalarda sevilenler)
 - Karı fareyle süpürmek.
 - Seçilen uygulamalarda ya da ekranlarda kar göstermemek.
-- Karı duraklatmak ya da temizlemek için klavye kısayolu.
 - Aralıkta kendiliğinden başlayıp yılbaşından sonra durmak.
 
 Ayrıca: daha fazla menü dili ve test edilmiş ışıklı cihaz.

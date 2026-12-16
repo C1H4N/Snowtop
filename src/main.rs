@@ -27,7 +27,9 @@ use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetLastInputInfo, RegisterHotKey, LASTINPUTINFO, MOD_ALT, MOD_NOREPEAT, MOD_WIN,
+};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -37,6 +39,9 @@ const WM_OPEN_MENU: u32 = WM_APP + 2;
 const OPEN_MENU_TIMER: usize = 1;
 /// Sent by `Snowtop.exe --santa`: Santa flies by now.
 const WM_SUMMON_SANTA: u32 = WM_APP + 3;
+/// Win+Alt+S pauses and resumes the snow.
+const HOTKEY_PAUSE: i32 = 1;
+const HOTKEY_TEXT: &str = "Win+Alt+S";
 const WM_WTSSESSION_CHANGE_C: u32 = 0x02B1;
 const WTS_LOCK: usize = 7;
 const WTS_UNLOCK: usize = 8;
@@ -67,6 +72,7 @@ thread_local! {
     static KB_FOUND: Cell<bool> = const { Cell::new(false) };
     static DISPLAYS: Cell<usize> = const { Cell::new(1) };
     static CTL: Cell<isize> = const { Cell::new(0) };
+    static HOTKEY_OK: Cell<bool> = const { Cell::new(false) };
 }
 
 fn flags() -> Flags {
@@ -363,7 +369,8 @@ unsafe fn show_menu(hwnd: HWND) {
     if DISPLAYS.with(|c| c.get()) > 1 {
         item(m, 802, t.all_displays, s.all_displays);
     }
-    item(m, 800, t.pause, s.paused);
+    let pause = if HOTKEY_OK.with(|c| c.get()) { format!("{}\t{HOTKEY_TEXT}", t.pause) } else { t.pause.to_string() };
+    item(m, 800, &pause, s.paused);
     item(m, 801, t.autostart, settings::autostart());
     item(m, 803, &format!("{} {VERSION}", t.about), false);
     sep(m);
@@ -460,6 +467,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_TIMER if wp.0 == OPEN_MENU_TIMER => {
                 let _ = KillTimer(Some(hwnd), OPEN_MENU_TIMER);
                 show_menu(hwnd);
+                LRESULT(0)
+            }
+            WM_HOTKEY if wp.0 == HOTKEY_PAUSE as usize => {
+                let mut s = settings::get();
+                s.paused = !s.paused;
+                settings::set(s);
                 LRESULT(0)
             }
             WM_SUMMON_SANTA => {
@@ -670,6 +683,8 @@ fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on
         }
     };
     let _ = writeln!(o, "Keyboard & RGB lighting: {light}\r");
+    let hotkey = if HOTKEY_OK.with(|c| c.get()) { HOTKEY_TEXT } else { "unavailable (used by another app)" };
+    let _ = writeln!(o, "Pause shortcut: {hotkey}\r");
     for (i, l) in layers.iter().enumerate() {
         let (fl, caps, segs, mx, fresh) = l.scene.stats();
         let _ = writeln!(
@@ -780,6 +795,9 @@ fn main() {
             return;
         };
         CTL.with(|c| c.set(ctl.0 as isize));
+        // the shortcut is skipped quietly if another app already uses it
+        let hotkey = RegisterHotKey(Some(ctl), HOTKEY_PAUSE, MOD_WIN | MOD_ALT | MOD_NOREPEAT, u32::from(b'S')).is_ok();
+        HOTKEY_OK.with(|c| c.set(hotkey));
 
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

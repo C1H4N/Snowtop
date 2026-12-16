@@ -1,6 +1,6 @@
-//! Sahne: kar yagisi, biriken kar, pencere ustu kar ve buz sarkitlari, somine, agac,
-//! kardan adam, Noel Baba ve klavye isik efektleri.
-//! "Sicak kartpostal" tarzi: yumusak beyazlar, sicak kirmizi/turuncu, isiklarda yumusak parlama.
+//! The scene: snowfall, snow piles, snow and icicles on windows, fireplace, tree,
+//! snowman, Santa and the keyboard lighting colours.
+//! "Warm postcard" style: soft whites, warm reds and oranges, soft glows on the lights.
 
 use crate::comp::Comp;
 use crate::kb::Lamp;
@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
-// ---------- Renkler ----------
+// ---------- Colours ----------
 const SNOW: u32 = 0xF6F9FD;
 const SNOW_MID: u32 = 0xE4ECF5;
 const SNOW_SHADE: u32 = 0xD0DCEA;
@@ -30,7 +30,7 @@ const MORTAR: u32 = 0x7C3326;
 const COAL: u32 = 0x2A2A30;
 const ICE: u32 = 0xDCEAF8;
 
-// parlama renkleri (comp::GLOW_COLORS ile ayni)
+// glow colours (same as comp::GLOW_COLORS)
 const G_WARM: u32 = 0xFF9A3C;
 const G_RED: u32 = 0xFF4A3A;
 const G_GREEN: u32 = 0x6BE07A;
@@ -39,7 +39,7 @@ const G_BLUE: u32 = 0x7EC8FF;
 const G_WHITE: u32 = 0xFFF4DC;
 const G_FIRE: u32 = 0xFF6A1A;
 
-/// Ampul renkleri: (govde, parlama)
+/// Bulb colours: (body, glow)
 const BULBS: [(u32, u32); 4] = [(0xE8473B, G_RED), (0xF4C24E, G_GOLD), (0x5DBB67, G_GREEN), (0x6FB4EA, G_BLUE)];
 
 #[inline]
@@ -69,7 +69,7 @@ fn fire_level(t: f32, ph: f32) -> f32 {
         .clamp(0.15, 1.0)
 }
 
-// ---------- Cizim yardimcisi ----------
+// ---------- Drawing helper ----------
 pub struct Painter<'a> {
     ctx: &'a ID2D1DeviceContext,
     brush: &'a ID2D1SolidColorBrush,
@@ -139,7 +139,7 @@ impl<'a> Painter<'a> {
             }
         }
     }
-    /// Yumusak isik halesi (radyal gecis)
+    /// Soft halo of light (radial gradient)
     fn glow(&self, x: f32, y: f32, rx: f32, ry: f32, c: u32, a: f32) {
         let a = a * self.amul.get();
         if a <= 0.01 {
@@ -160,11 +160,11 @@ impl<'a> Painter<'a> {
         let m = Matrix3x2 { M31: m.M31 + self.ox, M32: m.M32 + self.oy, ..m };
         unsafe { self.ctx.SetTransform(&m) }
     }
-    /// y yukari yerel cerceve: ekran = (fx + k*x, fy - k*y)
+    /// Local frame with y up: screen = (fx + k*x, fy - k*y)
     fn frame(&self, k: f32, fx: f32, fy: f32) {
         self.tf(aff(k, 0.0, 0.0, -k, fx, fy));
     }
-    /// y yukari cerceve icinde (cx,cy) etrafinda donmus
+    /// Same frame, rotated around (cx, cy)
     fn frame_rot(&self, k: f32, fx: f32, fy: f32, deg: f32, cx: f32, cy: f32) {
         let a = deg * PI / 180.0;
         let (c, sn) = (a.cos(), a.sin());
@@ -172,7 +172,7 @@ impl<'a> Painter<'a> {
     }
 }
 
-/// Yol (path) olusturma kisayollari
+/// Path building shortcuts
 struct Sk<'a>(&'a ID2D1GeometrySink);
 impl Sk<'_> {
     fn begin(&self, x: f32, y: f32) {
@@ -190,7 +190,7 @@ impl Sk<'_> {
     fn end(&self) {
         unsafe { self.0.EndFigure(D2D1_FIGURE_END_CLOSED) }
     }
-    /// Noktalardan gecen yumusak tepe cizgisi, alti `base` cizgisine kapali.
+    /// A smooth ridge through the points, closed along the `base` line below.
     fn smooth_fill(&self, pts: &[(f32, f32)], base: f32) {
         if pts.len() < 2 {
             return;
@@ -209,7 +209,7 @@ impl Sk<'_> {
     }
 }
 
-// ---------- Sahne verileri ----------
+// ---------- Scene data ----------
 struct Sprite {
     surf: IDCompositionSurface,
     half: f32,
@@ -268,7 +268,7 @@ struct Cap {
     t: f32,
     w: f32,
     h: Vec<f32>,
-    /// gorunen kisimlar (pencereye gore x)
+    /// visible parts (x relative to the window)
     ivs: Vec<(f32, f32)>,
     vis: IDCompositionVisual2,
     surf: Option<IDCompositionSurface>,
@@ -276,7 +276,7 @@ struct Cap {
     dirty: bool,
     since: f32,
     seen: bool,
-    /// buz sarkitlari: (x, uzunluk, genislik)
+    /// icicles: (x, length, width)
     ice: Vec<(f32, f32, f32)>,
 }
 
@@ -363,7 +363,7 @@ pub struct Scene {
     snow_changed: bool,
 }
 
-const M: f32 = 22.0; // dekor yuzeyindeki parlama payi (birim)
+const M: f32 = 22.0; // room for glows around the decorations (units)
 
 impl Scene {
     #[allow(clippy::too_many_arguments)]
@@ -469,7 +469,7 @@ impl Scene {
         Ok(sc)
     }
 
-    // ---------- Olcuier ----------
+    // ---------- Measures ----------
     fn ds(&self) -> f32 {
         self.s * [0.8, 1.0, 1.25][self.st.deco_size as usize]
     }
@@ -501,14 +501,14 @@ impl Scene {
         self.motion > 0.0
     }
 
-    /// Durum dosyasi icin: (kar tanesi, karli pencere, gorunen kar parcasi, en yuksek pencere kari px)
+    /// For the status file: (flakes, windows with snow, visible snow parts, tallest window snow in px)
     pub fn stats(&self) -> (usize, usize, usize, f32) {
         let segs: usize = self.caps.iter().map(|c| c.ivs.len()).sum();
         let mx = self.caps.iter().flat_map(|c| c.h.iter()).fold(0.0f32, |a, &b| a.max(b));
         (self.flakes.len(), self.caps.len(), segs, mx)
     }
 
-    // ---------- Kurulum ----------
+    // ---------- Setup ----------
     fn rebuild_all(&mut self, comp: &Comp) {
         self.build_sprites(comp);
         self.build_flakes(comp);
@@ -534,7 +534,7 @@ impl Scene {
         }
     }
 
-    /// Ayarlar degisti: sadece etkilenen parcalari yeniden kur.
+    /// Settings changed: rebuild only the parts they affect.
     pub fn apply(&mut self, comp: &Comp, n: Settings) {
         let n = mask(n, self.primary);
         let o = self.st;
@@ -670,10 +670,10 @@ impl Scene {
         f.fr = rng.range(0.5, 1.6);
     }
 
-    // ---------- Dekor yerlesimi ----------
+    // ---------- Decoration layout ----------
     fn layout_deco(&mut self, comp: &Comp) {
         let ds = self.ds();
-        // birimler: somine -6..90, agac 0..44, aralarinda 12
+        // units: fireplace -6..90, tree 0..44, 12 between them
         let (fire_x, tree_x) = if self.st.side == 0 { (M + 6.0, M + 108.0) } else { (M + 62.0, M) };
         self.fire_x = fire_x;
         self.tree_x = tree_x;
@@ -697,7 +697,7 @@ impl Scene {
             let _ = self.decov.SetOffsetX2(self.deco_pos.0);
             let _ = self.decov.SetOffsetY2(self.deco_pos.1);
         }
-        // kardan adam
+        // snowman
         let snw = (70.0 * ds).ceil() as u32;
         let snh = (92.0 * ds).ceil() as u32;
         let cx = self.snowman_cx();
@@ -718,14 +718,14 @@ impl Scene {
         }
     }
 
-    // ---------- Yer kari ----------
+    // ---------- Snow pile above the taskbar ----------
     fn init_ground(&mut self, comp: &Comp) {
         let s = self.s;
         let pm = self.pmax();
         let n = (self.w / self.cw) as usize + 2;
         let mut rng = Rng::new(0x5EED_1234 ^ (self.w as u64));
         let (p1, p2, p3, p4) = (rng.range(0.0, 6.0), rng.range(0.0, 6.0), rng.range(0.0, 6.0), rng.range(0.0, 6.0));
-        // ruzgarin savurdugu kar yiginlari (asimetrik tepeler)
+        // wind-swept drifts (asymmetric ridges)
         let mut drifts = Vec::new();
         let count = ((self.w / s) / 220.0) as usize + 3;
         for _ in 0..count {
@@ -747,7 +747,7 @@ impl Scene {
                     + pm * 0.025 * (xs * 0.0870 + p4).sin();
                 for &(cx, wd, hd, dir) in &drifts {
                     let d = (x - cx) / wd;
-                    // ruzgar altinda dik, ustunde yumusak
+                    // steep on the lee side, gentle on the windward side
                     let k = if d * dir > 0.0 { d * 2.2 } else { d };
                     g += hd * (-k * k).exp();
                 }
@@ -756,7 +756,7 @@ impl Scene {
             .collect();
         self.dep = vec![0.0; n];
         self.make_gmax();
-        // parilti noktalari
+        // sparkle points
         self.sparks = (0..((self.w / s) / 34.0) as usize)
             .map(|_| Spark {
                 x: rng.range(0.0, self.w),
@@ -765,7 +765,7 @@ impl Scene {
                 fr: rng.range(0.25, 0.7),
             })
             .collect();
-        // yuzey
+        // surface
         self.band_h = (pm + 16.0 * s).ceil();
         let sz = (self.w.ceil() as u32, self.band_h as u32);
         if self.pile_surf.is_none() || self.pile_sz != sz {
@@ -797,7 +797,7 @@ impl Scene {
                 let x = i as f32 * self.cw;
                 let mut m = pm;
                 if self.st.fireplace && x >= fo - 8.0 * ds && x <= fo + 92.0 * ds {
-                    m = m.min(4.5 * ds); // ocak tasi gorunsun
+                    m = m.min(4.5 * ds); // keep the hearth stone visible
                 }
                 if self.st.tree && x >= to + 13.0 * ds && x <= to + 31.0 * ds {
                     m = m.min(7.0 * ds);
@@ -853,12 +853,12 @@ impl Scene {
         }
     }
 
-    /// Kaydedilmesi gereken degisiklik oldu mu (ve bayragi sifirla)
+    /// Did anything change that should be saved? (clears the flag)
     pub fn take_changed(&mut self) -> bool {
         std::mem::replace(&mut self.snow_changed, false)
     }
 
-    // ---------- Pencere ustu kar ----------
+    // ---------- Snow on windows ----------
     fn clear_caps(&mut self) {
         unsafe {
             let _ = self.capsv.RemoveAllVisuals();
@@ -878,7 +878,7 @@ impl Scene {
                 continue;
             }
             let width = w.r - w.l;
-            // ustteki pencerelerin kapattigi kisimlari cikar
+            // remove the parts covered by windows above
             let mut ivs: Vec<(f32, f32)> = vec![(w.l.max(0.0), w.r.min(self.w))];
             for o in &wins[..i] {
                 if o.t <= w.t + 2.0 && o.b > w.t - cmax - 3.0 * s {
@@ -948,7 +948,7 @@ impl Scene {
                 c.dirty = true;
             }
         }
-        // kapanan / kucultulen pencerelerin kari kaybolur
+        // snow of closed or minimized windows disappears
         let capsv = &self.capsv;
         self.caps.retain(|c| {
             if !c.seen {
@@ -960,7 +960,7 @@ impl Scene {
         });
     }
 
-    /// Her karede pencere konumlarini oku: kar pencereyle birlikte akici hareket eder.
+    /// Read window positions every frame so the snow moves smoothly with its window.
     fn track_caps(&mut self, comp: &Comp, dt: f32) {
         let s = self.s;
         let cmax = self.cmax();
@@ -975,7 +975,7 @@ impl Scene {
                     let speed = moved / dt.max(0.001);
                     let thr = 450.0 * s;
                     if speed > thr {
-                        // hizli surukleme: kar silkelenir
+                        // fast drag: the snow shakes off
                         let f = (((speed - thr) / (2600.0 * s)).min(1.0) * (dt * 7.0).min(1.0)).min(0.6);
                         let (vx, vy) = (dx / dt.max(0.001), dy / dt.max(0.001));
                         for (j, hv) in c.h.iter_mut().enumerate() {
@@ -1055,7 +1055,7 @@ impl Scene {
                 }
             }
             let Some(sf) = &c.surf else { continue };
-            let base = above + 1.5 * s; // pencere ust cizgisinin biraz alti
+            let base = above + 1.5 * s; // just below the window's top edge
             let top_line = above;
             let _ = comp.draw(sf, |p| {
                 for &(a, b) in &c.ivs {
@@ -1070,7 +1070,7 @@ impl Scene {
                     p.path(SNOW_EDGE, 0.35, |k| k.smooth_fill(&mk(1.0, 0.8 * s), base));
                     p.path(SNOW, 1.0, |k| k.smooth_fill(&mk(1.0, 0.0), base));
                     p.path(SNOW_SHADE, 0.85, |k| k.smooth_fill(&mk(0.3, -0.6 * s), base));
-                    // buz sarkitlari
+                    // icicles
                     for &(x, len, wd) in &c.ice {
                         if x < a || x > b {
                             continue;
@@ -1103,7 +1103,7 @@ impl Scene {
         }
     }
 
-    // ---------- Noel Baba ----------
+    // ---------- Santa ----------
     fn santa_interval(&mut self) -> f32 {
         match self.st.santa {
             0 => f32::MAX,
@@ -1156,19 +1156,19 @@ impl Scene {
         (x, y)
     }
 
-    /// Noel Baba'nin ekrandaki yatay konumu 0..1 (klavye efekti icin)
+    /// Santa's horizontal position on screen, 0..1 (for the keyboard effect)
     fn santa_t(&self) -> Option<f32> {
         self.santa.as_ref().map(|sa| (self.santa_pos(sa).0 / self.w).clamp(-0.2, 1.2))
     }
 
-    // ---------- Guncelleme ----------
+    // ---------- Update ----------
     pub fn update(&mut self, comp: &Comp, own: windows::Win32::Foundation::HWND, dt: f32, cx: f32, cy: f32) {
         let s = self.s;
         self.t += dt;
         let t = self.t;
         self.motion = (self.motion - dt).max(0.0);
 
-        // pencereler: tam tarama seyrek, konum takibi her karede
+        // windows: full scan now and then, position tracking every frame
         if self.st.caps {
             self.scan_t -= dt;
             if self.scan_t <= 0.0 {
@@ -1178,7 +1178,7 @@ impl Scene {
             self.track_caps(comp, dt);
         }
 
-        // ruzgar: yavas degisen esinti + arada bir tipi
+        // wind: a slowly changing breeze plus an occasional gust
         self.gust_wait -= dt;
         if self.gust_wait <= 0.0 && self.gust_t < 0.0 {
             self.gust_t = 0.0;
@@ -1199,7 +1199,7 @@ impl Scene {
         self.update_flakes(dt, wind, cx, cy);
         self.update_clumps(dt);
 
-        // yer kari: sadece yeni yigilan kar yavasca yumusar (sekil korunur)
+        // pile: only freshly fallen snow slowly smooths out (the shape stays)
         let k = (0.12 * dt).min(0.3);
         let melt = if self.st.melt { 0.0025 * s * dt } else { 0.0 };
         let n = self.dep.len();
@@ -1216,7 +1216,7 @@ impl Scene {
             }
         }
 
-        // somine kivilcimlari (somine yerel birimleri, y yukari)
+        // fireplace embers (fireplace units, y up)
         if self.st.fireplace {
             self.ember_acc += dt * 4.0;
             while self.ember_acc >= 1.0 {
@@ -1242,7 +1242,7 @@ impl Scene {
             self.embers.retain(|e| e.life > 0.0 && e.y < 45.0);
         }
 
-        // Noel Baba
+        // Santa
         if self.santa.is_none() && self.st.santa > 0 {
             self.santa_wait -= dt;
             if self.santa_wait <= 0.0 {
@@ -1298,7 +1298,7 @@ impl Scene {
             true
         });
 
-        // fare yaklasinca saydamlasma
+        // fade when the mouse is over
         let m = 10.0 * s;
         let inside = |l: f32, tp: f32, r: f32, b: f32| cx >= l - m && cx <= r + m && cy >= tp - m && cy <= b + m;
         let (dx, dy) = self.deco_pos;
@@ -1307,7 +1307,7 @@ impl Scene {
             && (((self.st.fireplace || self.st.tree)
                 && inside(dx + 10.0 * s, dy + 10.0 * s, dx + self.deco_sz.0 as f32 - 10.0 * s, self.h))
                 || (self.st.snowman && inside(sx, sy, sx + self.snow_sz.0 as f32, self.h)));
-        // sadece imlec gercekten karin ustundeyse (o noktadaki kar yuksekligi + kucuk pay)
+        // only when the pointer is really over the snow (pile height there plus a small margin)
         let over_pile = self.st.hover_fade
             && self.st.ground
             && cx >= 0.0
@@ -1318,7 +1318,7 @@ impl Scene {
         self.deco_a += ((if over_deco { 0.12 } else { 1.0 }) - self.deco_a) * k;
         self.pile_a += ((if over_pile { 0.22 } else { 1.0 }) - self.pile_a) * k;
 
-        // kardan adam goz kirpma ve el sallama
+        // snowman blinks and waves
         self.blink_wait -= dt;
         if self.blink_wait <= 0.0 {
             self.blink = 0.14;
@@ -1364,7 +1364,7 @@ impl Scene {
             let r = (0.9 + 2.3 * d) * s;
             let mut landed = false;
             if f.b >= 4 {
-                // pencere ustleri
+                // tops of windows
                 'caps: for c in caps.iter_mut() {
                     let lx = x - c.l;
                     for &(a, b) in &c.ivs {
@@ -1390,7 +1390,7 @@ impl Scene {
                         }
                     }
                 }
-                // gorev cubugu ustu
+                // above the taskbar
                 if !landed && ground_on && !prof.is_empty() {
                     let i = ((x / cw).round() as isize).clamp(0, prof.len() as isize - 1) as usize;
                     let g = (prof[i] + dep[i]).min(gmax[i]);
@@ -1483,9 +1483,9 @@ impl Scene {
         }
     }
 
-    // ---------- Cizim (her kare) ----------
+    // ---------- Drawing (every frame) ----------
     pub fn render(&mut self, comp: &Comp, dt: f32) {
-        // saydamlik
+        // opacity
         unsafe {
             if (self.deco_a - self.deco_a_set).abs() > 0.01 {
                 let _ = self.decov.SetOpacity2(self.deco_a);
@@ -1500,7 +1500,7 @@ impl Scene {
         if self.st.caps {
             self.draw_caps(comp, dt);
         }
-        // yer kari: 12 FPS yeterli (yavas degisir, parilti icin)
+        // pile: 12 fps is enough (it changes slowly; for the sparkles)
         self.pile_t -= dt;
         if self.st.ground && self.pile_t <= 0.0 {
             self.pile_t = 1.0 / 12.0;
@@ -1508,13 +1508,13 @@ impl Scene {
                 let _ = comp.draw(&sf, |p| self.draw_pile(p));
             }
         }
-        // somine + agac (alev ve isiklar icin her kare)
+        // fireplace + tree (every frame, for the flames and lights)
         if self.st.fireplace || self.st.tree {
             if let Some(sf) = self.deco_surf.clone() {
                 let _ = comp.draw(&sf, |p| self.draw_deco(p));
             }
         }
-        // kardan adam: 15 FPS
+        // snowman: 15 fps
         self.snow_t -= dt;
         if self.st.snowman && self.snow_t <= 0.0 {
             self.snow_t = 1.0 / 15.0;
@@ -1526,7 +1526,7 @@ impl Scene {
                 });
             }
         }
-        // Noel Baba
+        // Santa
         if let (Some(sa), Some(sf)) = (&self.santa, self.santa_surf.clone()) {
             let k = 1.25 * self.s;
             let (x, y) = self.santa_pos(sa);
@@ -1557,7 +1557,7 @@ impl Scene {
         p.path(SNOW, 1.0, |k| k.smooth_fill(&pts(1.0, 0.0), bottom));
         p.path(SNOW_MID, 0.75, |k| k.smooth_fill(&pts(0.66, 0.0), bottom));
         p.path(SNOW_SHADE, 0.9, |k| k.smooth_fill(&pts(0.32, 0.0), bottom));
-        // ust kenarda ince parlak cizgi
+        // thin bright line along the top
         p.path(0xFFFFFF, 0.9, |k| {
             let top = pts(1.0, 0.0);
             let lower = pts(1.0, -1.1 * s);
@@ -1573,7 +1573,7 @@ impl Scene {
             }
             k.end();
         });
-        // kar parilti
+        // snow sparkle
         if self.st.glow {
             for sp in &self.sparks {
                 let tw = (self.t * sp.fr * 2.0 * PI + sp.ph).sin().max(0.0).powi(16);
@@ -1603,7 +1603,7 @@ impl Scene {
         }
     }
 
-    /// Ampul parlakligi 0..1 (secili isik desenine gore). n: dizideki ampul sayisi.
+    /// Bulb brightness 0..1 for the selected light pattern. n: number of bulbs in the string.
     fn bulb_level(&self, i: usize, n: usize, seed: f32) -> f32 {
         let t = self.t;
         let n = n.max(1);
@@ -1642,15 +1642,15 @@ impl Scene {
         p.circle(x - r * 0.3, y + r * 0.3, r * 0.35, 0xFFFFFF, 0.85 * level);
     }
 
-    // Somine: yerel birimler, y yukari, (0,0) sol alt
+    // Fireplace: local units, y up, (0,0) bottom left
     fn draw_fireplace(&self, p: &Painter, k: f32, fx: f32, fy: f32) {
         let t = self.t;
         let glow = self.st.glow;
         let fl = fire_level(t, 0.0);
-        // ocak tasi
+        // hearth stone
         p.rect(-4.0, 0.0, 88.0, 7.0, 0x6F625A, 1.0);
         p.rect(-4.0, 6.0, 88.0, 7.0, 0x8B7D73, 1.0);
-        // tugla govde
+        // brick body
         p.rect(0.0, 7.0, 84.0, 62.0, BRICK, 1.0);
         let mut row = 0;
         let mut y = 14.0;
@@ -1665,11 +1665,11 @@ impl Scene {
             y += 7.0;
             row += 1;
         }
-        // atesin tuglalara vuran sicak isigi
+        // warm firelight on the bricks
         if glow {
             p.glow(42.0, 24.0, 52.0, 40.0, G_WARM, 0.30 + 0.12 * fl);
         }
-        // ocak agzi (kemer)
+        // firebox opening (arch)
         p.path(0x3A2018, 1.0, |k| {
             k.begin(14.0, 7.0);
             k.to(14.0, 38.0);
@@ -1687,7 +1687,7 @@ impl Scene {
         if glow {
             p.glow(42.0, 18.0, 30.0, 24.0, G_FIRE, 0.55 + 0.25 * fl);
         }
-        // kutukler
+        // logs
         p.frame_rot(k, fx, fy, -7.0, 42.0, 11.0);
         p.rrect(-18.0, -3.5, 18.0, 3.5, 3.0, 0x6B4226, 1.0);
         p.circle(17.0, 0.0, 3.2, 0xB07E4C, 1.0);
@@ -1696,7 +1696,7 @@ impl Scene {
         p.circle(-16.0, 0.0, 3.0, 0xB98A57, 1.0);
         p.frame(k, fx, fy);
 
-        // alevler
+        // flames
         let flames: [(f32, f32, f32, f32); 5] = [
             (-11.0, 12.0, 19.0, 0.0),
             (10.0, 12.0, 21.0, 1.7),
@@ -1723,15 +1723,15 @@ impl Scene {
             }
             p.circle(e.x, e.y, e.r, e.c, a);
         }
-        // ocak tasina vuran isik
+        // light falling on the hearth stone
         if glow {
             p.glow(42.0, 4.5, 50.0, 8.0, G_WARM, 0.35 + 0.15 * fl);
         }
 
-        // raf
+        // mantel
         p.rect(-6.0, 62.0, 90.0, 70.0, WOOD, 1.0);
         p.rect(-6.0, 69.0, 90.0, 70.0, 0x7A4A32, 1.0);
-        // mumlar
+        // candles
         for (i, mx) in [10.0f32, 74.0].iter().enumerate() {
             p.rect(mx - 1.8, 70.0, mx + 1.8, 79.0, 0xF3E6C8, 1.0);
             let f = 1.0 + 0.15 * (t * 9.0 + i as f32 * 2.0).sin();
@@ -1741,7 +1741,7 @@ impl Scene {
             flame(p, *mx, 79.5, 2.6, 5.5 * f, 0.6 * (t * 4.0 + i as f32).sin(), 0xF59A2C);
             flame(p, *mx, 79.8, 1.4, 3.0 * f, 0.3 * (t * 4.0 + i as f32).sin(), 0xFFE08A);
         }
-        // rafin ustundeki kar
+        // snow on the mantel
         p.path(SNOW, 1.0, |k| {
             k.begin(-7.0, 70.0);
             k.bez(-6.0, 74.0, 4.0, 74.5, 8.0, 72.5);
@@ -1750,7 +1750,7 @@ impl Scene {
             k.bez(66.0, 75.0, 82.0, 74.5, 91.0, 70.0);
             k.end();
         });
-        // girlanda ve yanip sonen ampuller
+        // garland and blinking bulbs
         let gp = |x: f32| 65.5 - 2.6 * ((x + 6.0) / 96.0 * PI * 3.0).sin().abs();
         let mut x = -5.0;
         while x < 89.0 {
@@ -1766,7 +1766,7 @@ impl Scene {
             p.rect(bx - 0.8, gp(bx) - 0.6, bx + 0.8, gp(bx) - 1.6, 0x3A3A40, 1.0);
             self.bulb(p, bx, gp(bx) - 3.2, 2.2, i, lv);
         }
-        // coraplar
+        // stockings
         for (i, sx) in [3.0f32, 74.0].iter().enumerate() {
             let col = if i == 0 { RED } else { 0x2F7D4A };
             p.rect(*sx, 47.0, sx + 7.0, 61.0, col, 1.0);
@@ -1775,7 +1775,7 @@ impl Scene {
         }
     }
 
-    // Agac: yerel birimler, y yukari, (0,0) sol alt
+    // Tree: local units, y up, (0,0) bottom left
     fn draw_tree(&self, p: &Painter) {
         let t = self.t;
         let glow = self.st.glow;
@@ -1804,7 +1804,7 @@ impl Scene {
                 k.end();
             });
         }
-        // sus toplari
+        // baubles
         let orn: [(f32, f32, u32); 6] = [
             (11.0, 12.0, 0xC8323A),
             (31.0, 13.0, GOLD),
@@ -1817,7 +1817,7 @@ impl Scene {
             p.circle(x, y, 2.3, c, 1.0);
             p.circle(x - 0.7, y + 0.7, 0.7, 0xFFFFFF, 0.8);
         }
-        // isik dizisi (peri isiklari)
+        // string of fairy lights
         let lights: [(f32, f32); 17] = [
             (6.0, 10.0),
             (12.0, 9.0),
@@ -1843,7 +1843,7 @@ impl Scene {
             let idx = [1usize, 0, 2, 3][i % 4];
             self.bulb(p, x, y, 1.35, idx, lv);
         }
-        // yildiz: parlama + donen isinlar
+        // star: glow + slowly turning rays
         let (cx, cy) = (22.0, 62.5);
         let tw = 0.75 + 0.25 * (t * 2.2).sin();
         if glow {
@@ -1872,7 +1872,7 @@ impl Scene {
         p.circle(cx, cy, 1.4, 0xFFF6D8, 0.9 * tw);
     }
 
-    // Kardan adam: yerel birimler, y yukari, x=0 orta
+    // Snowman: local units, y up, x=0 centre
     fn draw_snowman(&self, p: &Painter) {
         let t = self.t;
         let wave = if self.wave >= 0.0 { (self.wave * 9.0).sin() * 14.0 * (self.wave * PI / 2.2).sin() } else { 0.0 };
@@ -1931,7 +1931,7 @@ impl Scene {
         });
     }
 
-    // Noel Baba: yerel birimler, y asagi, yuzu saga donuk
+    // Santa: local units, y down, facing right
     fn draw_santa(&self, p: &Painter) {
         let t = self.t;
         let deer = [34.0f32, 56.0, 78.0];
@@ -1991,8 +1991,8 @@ impl Scene {
         p.line(20.0, 4.5, 21.5, 2.0, 1.4, 0x6B4A2E, 1.0);
     }
 
-    // ---------- Klavye ve isik cubugu ----------
-    /// Her isik icin renk. Sahneyle ayni zamanlama: alev titremesi, ampul deseni, Noel Baba gecisi.
+    // ---------- Keyboard and RGB lighting ----------
+    /// A colour per lamp, timed with the scene: fire flicker, bulb pattern, Santa's pass.
     pub fn kb_colors(&self, lamps: &[Lamp], out: &mut Vec<[u8; 3]>) {
         out.clear();
         let t = self.t;
@@ -2053,7 +2053,7 @@ impl Scene {
                     }
                 }
             };
-            // Noel Baba ekrandan gecerken altin bir isik klavyede de gecer
+            // while Santa crosses the screen a golden light crosses the keyboard too
             if let Some(sx) = santa {
                 let g = (-((l.t - sx) / 0.13).powi(2)).exp();
                 c = [c[0] + (255.0 - c[0]) * g, c[1] + (200.0 - c[1]) * g, c[2] + (80.0 - c[2]) * g];
@@ -2078,7 +2078,7 @@ fn mask(mut st: Settings, primary: bool) -> Settings {
     st
 }
 
-// pencere kari: kenarlara dogru yuvarlanir
+// window snow rounds off towards the edges
 fn edge_factor(i: usize, n: usize) -> f32 {
     let e = i.min(n.saturating_sub(1).saturating_sub(i)) as f32;
     (e / 4.0).min(1.0).max(0.15)
@@ -2091,7 +2091,7 @@ fn taper(h: &mut [f32], cap_max: f32) {
     }
 }
 
-/// Damla seklinde alev; (cx, by) taban ortasi, y yukari.
+/// Drop-shaped flame; (cx, by) is the middle of its base, y up.
 fn flame(p: &Painter, cx: f32, by: f32, w: f32, h: f32, sway: f32, col: u32) {
     p.path(col, 0.95, |k| {
         let tipx = cx + sway;

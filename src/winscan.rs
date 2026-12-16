@@ -1,4 +1,4 @@
-//! Ekrandaki normal pencereleri ust uste dizilis sirasiyla (en ustteki once) bulur.
+//! Finds the normal windows on screen in z-order (topmost first).
 
 use windows::core::BOOL;
 use windows::Win32::Foundation::*;
@@ -38,7 +38,7 @@ const SKIP: &[&str] = &[
     "tooltips_class32",
 ];
 
-/// Tek bir pencerenin guncel konumu (her karede, akici takip icin). Gorunmuyorsa None.
+/// Current position of one window (every frame, for smooth tracking). None if it isn't visible.
 pub fn rect_of(id: isize, ox: i32, oy: i32) -> Option<(f32, f32, f32, f32)> {
     unsafe {
         let h = HWND(id as *mut _);
@@ -60,7 +60,7 @@ pub fn rect_of(id: isize, ox: i32, oy: i32) -> Option<(f32, f32, f32, f32)> {
     }
 }
 
-/// ox/oy: katman penceresinin ekrandaki sol-ust kosesi (fiziksel piksel)
+/// ox/oy: top-left corner of the overlay window on screen (physical pixels)
 pub fn scan(own: HWND, ox: i32, oy: i32, min_w: f32, min_h: f32) -> Vec<WinRect> {
     let mut hs: Vec<HWND> = Vec::with_capacity(128);
     unsafe {

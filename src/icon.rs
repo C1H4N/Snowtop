@@ -1,4 +1,4 @@
-//! Tepsi simgesi: kodla cizilen kucuk bir kar tanesi.
+//! Tray icon: a small snowflake drawn in code.
 
 use std::f32::consts::PI;
 use windows::Win32::Graphics::Gdi::*;

@@ -73,6 +73,8 @@ thread_local! {
     static DISPLAYS: Cell<usize> = const { Cell::new(1) };
     static CTL: Cell<isize> = const { Cell::new(0) };
     static HOTKEY_OK: Cell<bool> = const { Cell::new(false) };
+    /// the last app that was in front (exe name), offered in the menu
+    static LAST_APP: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn flags() -> Flags {
@@ -365,6 +367,16 @@ unsafe fn show_menu(hwnd: HWND) {
     let vis = CreatePopupMenu().unwrap_or_default();
     item(vis, 750, t.hide_capture, s.hide_capture);
     item(vis, 751, t.season_only, s.season_only);
+    let (last, others) = menu_apps();
+    if last.is_some() || !others.is_empty() {
+        sep(vis);
+    }
+    if let Some(app) = &last {
+        item(vis, 760, &t.hide_app.replace("{}", app), settings::hidden_apps().contains(app));
+    }
+    for (i, app) in others.iter().enumerate() {
+        item(vis, 761 + i as u32, &t.hide_app.replace("{}", app), true);
+    }
     sub(m, t.visibility, vis);
 
     sep(m);
@@ -425,6 +437,20 @@ fn on_cmd(id: u32) {
         700..=702 => s.fps = id - 700,
         710..=712 => s.battery = id - 710,
         750 => s.hide_capture = !s.hide_capture,
+        760..=780 => {
+            let (last, others) = menu_apps();
+            let mut apps = settings::hidden_apps();
+            let app = if id == 760 { last } else { others.get((id - 761) as usize).cloned() };
+            if let Some(app) = app {
+                if let Some(k) = apps.iter().position(|a| *a == app) {
+                    apps.remove(k);
+                } else {
+                    apps.push(app);
+                }
+                settings::set_hidden_apps(apps);
+            }
+            return;
+        }
         751 => s.season_only = !s.season_only,
         800 => s.paused = !s.paused,
         801 => settings::set_autostart(!settings::autostart()),
@@ -440,6 +466,13 @@ fn on_cmd(id: u32) {
     if s != settings::get() {
         settings::set(s);
     }
+}
+
+/// For the menu: the last app that was in front, and the other apps that hide the snow.
+fn menu_apps() -> (Option<String>, Vec<String>) {
+    let last = LAST_APP.with(|c| c.borrow().clone());
+    let others = settings::hidden_apps().into_iter().filter(|a| Some(a) != last.as_ref()).take(20).collect();
+    (last, others)
 }
 
 fn open_url(target: &str) {
@@ -624,6 +657,30 @@ unsafe fn holidays_now() -> bool {
     in_holidays(t.wMonth, t.wDay)
 }
 
+/// The app in front, as a lower-case exe name. `None` while Snowtop's own menu is in front
+/// (keep the last answer); `Some(None)` for the desktop, the taskbar or an unknown window.
+unsafe fn foreground_app() -> Option<Option<String>> {
+    let fg = GetForegroundWindow();
+    if fg.0.is_null() || ignored_class(&class_of(fg)) {
+        return Some(None);
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(fg, Some(&mut pid));
+    if pid == GetCurrentProcessId() {
+        return None;
+    }
+    let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return Some(None) };
+    let mut buf = [0u16; 512];
+    let mut len = buf.len() as u32;
+    let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+    let _ = CloseHandle(h);
+    if !ok {
+        return Some(None);
+    }
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    Some(path.rsplit('\\').next().map(|n| n.to_lowercase()))
+}
+
 unsafe fn on_ac_power() -> bool {
     let mut st = SYSTEM_POWER_STATUS::default();
     if GetSystemPowerStatus(&mut st).is_ok() {
@@ -705,6 +762,9 @@ fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on
         (true, false) => "December 1 to January 6 (waiting)",
     };
     let _ = writeln!(o, "Season: {season}\r");
+    let apps = settings::hidden_apps();
+    let apps = if apps.is_empty() { "none".to_string() } else { apps.join(", ") };
+    let _ = writeln!(o, "Hidden while in front: {apps}\r");
     for (i, l) in layers.iter().enumerate() {
         let (fl, caps, segs, mx, fresh, pile) = l.scene.stats();
         let _ = writeln!(
@@ -863,6 +923,8 @@ fn main() {
         let mut stop_all = false;
         // "only during the holidays" is on and it is not the holidays: tell the user once
         let mut season_told = false;
+        // the app in front is one the user chose to hide the snow for
+        let mut app_hidden = false;
         let mut all_hidden = false;
         let mut covered: Vec<RECT> = Vec::new();
         let mut on_ac = true;
@@ -987,8 +1049,15 @@ fn main() {
                     tray_balloon(ctl, t.season_title, t.season_text);
                 }
                 season_told = off_season;
+                if let Some(app) = foreground_app() {
+                    app_hidden = app.as_ref().is_some_and(|a| settings::hidden_apps().contains(a));
+                    if app.is_some() {
+                        LAST_APP.with(|c| *c.borrow_mut() = app);
+                    }
+                }
                 stop_all = applied.paused
                     || off_season
+                    || app_hidden
                     || fl.locked
                     || fl.display_off
                     || (applied.battery == 2 && !on_ac)

@@ -1,7 +1,7 @@
 //! Settings in HKCU\Software\Snowtop, and the optional autostart (Run) entry.
 //! Settings from the earlier private build (HKCU\Software\NoelKar) are copied over once.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use windows::core::*;
 use windows::Win32::Foundation::ERROR_SUCCESS;
@@ -214,7 +214,11 @@ impl Settings {
 
 thread_local! {
     static S: Cell<Settings> = const { Cell::new(DEFAULT) };
+    /// apps (exe names, lower case) that hide the snow while they are in front
+    static HIDDEN_APPS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
+
+const HIDDEN_APPS_VALUE: PCWSTR = w!("HiddenApps");
 
 const KEY: PCWSTR = w!("Software\\Snowtop");
 const OLD_KEY: PCWSTR = w!("Software\\NoelKar");
@@ -281,7 +285,41 @@ fn write_all(vals: &[(&str, u32)]) {
 
 /// Reads the settings. Returns true on the very first run (nothing saved yet, nothing to
 /// migrate); the defaults are then saved so the next start is not a first run.
+pub fn hidden_apps() -> Vec<String> {
+    HIDDEN_APPS.with(|c| c.borrow().clone())
+}
+
+/// Saved as one string, "app1.exe|app2.exe".
+pub fn set_hidden_apps(apps: Vec<String>) {
+    let joined = apps.join("|");
+    HIDDEN_APPS.with(|c| *c.borrow_mut() = apps);
+    unsafe {
+        let mut hk = HKEY::default();
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            KEY,
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            None,
+            &mut hk,
+            None,
+        ) == ERROR_SUCCESS
+        {
+            let wv = wide(&joined);
+            let bytes = std::slice::from_raw_parts(wv.as_ptr() as *const u8, wv.len() * 2);
+            let _ = RegSetValueExW(hk, HIDDEN_APPS_VALUE, None, REG_SZ, Some(bytes));
+            let _ = RegCloseKey(hk);
+        }
+    }
+}
+
 pub fn load() -> bool {
+    let apps = read_sz(KEY, HIDDEN_APPS_VALUE).unwrap_or_default();
+    HIDDEN_APPS.with(|c| {
+        *c.borrow_mut() = apps.split('|').map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty()).collect()
+    });
     let mut a = DEFAULT.to_arr();
     let saved = read_dword(KEY, VERSION_VALUE).is_some();
     let mut first_run = false;
@@ -350,12 +388,16 @@ fn run_value() -> Option<String> {
 }
 
 fn run_value_of(name: PCWSTR) -> Option<String> {
+    read_sz(RUN, name)
+}
+
+fn read_sz(key: PCWSTR, name: PCWSTR) -> Option<String> {
     unsafe {
-        let mut buf = [0u16; 1024];
+        let mut buf = [0u16; 4096];
         let mut sz = (buf.len() * 2) as u32;
         let r = RegGetValueW(
             HKEY_CURRENT_USER,
-            RUN,
+            key,
             name,
             RRF_RT_REG_SZ,
             None,

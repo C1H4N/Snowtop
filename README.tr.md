@@ -63,7 +63,7 @@ Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırm
 | Noel Baba | kapalı / seyrek / normal / sık, şimdi çağır |
 | Klavye ve RGB ışıklar | kapalı / sahneyle uyumlu / şömine ateşi / Noel ışıkları / kar, parlaklık (cihaz yoksa gri) |
 | Performans | 20 / 30 / 60 kare/sn, pilde: normal / tasarruf / durdur |
-| Görünürlük | ekran görüntüsünde ve paylaşımda gizle, yalnızca 1 Aralık – 6 Ocak arası |
+| Görünürlük | ekran görüntüsünde ve paylaşımda gizle, yalnızca 1 Aralık – 6 Ocak arası, seçilen uygulama öndeyken gizle |
 | | Tüm ekranlarda kar (birden çok ekran varsa), Duraklat (**Win+Alt+S**), Windows açılışında başlat, Kapat |
 
 Menü, Windows'un görüntü diline göre Türkçe ya da İngilizce açılır.
@@ -139,8 +139,11 @@ cargo build --release
 - **SmartScreen uyarısı kalksın.** Windows, kod imzası olmayan uygulamalar için uyarı gösterir. [SignPath Foundation](https://signpath.org/) açık kaynak projelere ücretsiz kod imzalama sertifikası veriyor; sürüm iş akışı `Snowtop.exe`'yi bununla imzalayacak.
 - **Tek komutla kurulum.** Windows 11'de yerleşik paket yöneticisi [winget](https://learn.microsoft.com/windows/package-manager/winget/) (`winget install Snowtop`) ve geliştiricilerin sık kullandığı [Scoop](https://scoop.sh/) (`scoop install snowtop`) listelerine eklemek.
 
-**Düşündüğümüz fikirler** (benzer uygulamalarda sevilenler)
-- Seçilen uygulamalarda ya da ekranlarda kar göstermemek.
+**Düşündüğümüz fikirler** (benzer uygulamalarda görülenler)
+- Yalnızca masaüstü modu: kar pencerelerin önüne değil arkasına yağsın.
+- Başka mevsimler: yağmur, sonbahar yaprakları, kiraz çiçekleri.
+- Fareyle kardan adam yapmak ya da kartopu atmak; arada bir birikintiyi temizleyen kar küreme aracı.
+- Karın rengi ve saydamlığı.
 
 Ayrıca: daha fazla menü dili ve test edilmiş ışıklı cihaz.
 

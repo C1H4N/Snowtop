@@ -14,5 +14,6 @@ First public release.
 - Optionally hidden from screenshots, recordings and screen sharing.
 - Win+Alt+S pauses and resumes the snow from anywhere.
 - Optionally shows the snow only from December 1 to January 6, so it can stay in autostart all year.
+- Hides the snow while apps you choose are in front (Visibility menu).
 - Pauses in full-screen games and apps, on the lock screen and while the display is off; draws on the low-power GPU.
 - No network access, no telemetry, no admin rights. Start with Windows is opt-in.

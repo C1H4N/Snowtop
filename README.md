@@ -68,7 +68,7 @@ Click the snowflake in the notification area. Running `Snowtop.exe` again also o
 | Santa | off / rarely / sometimes / often, call Santa now |
 | Keyboard & RGB lighting | off / match the scene / fireplace / Christmas lights / snow, brightness (greyed out when no device is found) |
 | Performance | 20 / 30 / 60 fps, on battery: normal / power saving / pause |
-| Visibility | hide in screenshots and screen sharing, only from December 1 to January 6 |
+| Visibility | hide in screenshots and screen sharing, only from December 1 to January 6, hide while a chosen app is in front |
 | | Snow on all displays (with more than one display), Pause (**Win+Alt+S**), Start with Windows, Quit |
 
 The menu follows your Windows display language (English and Turkish so far; [add yours](CONTRIBUTING.md#translations)).
@@ -152,8 +152,11 @@ The code is about 4,500 lines of Rust on top of [windows-rs](https://github.com/
 - **No more SmartScreen warning.** Windows warns about apps that aren't code-signed. [SignPath Foundation](https://signpath.org/) gives open-source projects a free code-signing certificate; the release workflow would sign `Snowtop.exe` with it.
 - **Install with one command.** List Snowtop in [winget](https://learn.microsoft.com/windows/package-manager/winget/), the package manager built into Windows 11 (`winget install Snowtop`), and in [Scoop](https://scoop.sh/), a popular installer for developers (`scoop install snowtop`).
 
-**Ideas under consideration** (popular in similar apps)
-- Keep snow off chosen apps or displays.
+**Ideas under consideration** (seen in similar apps)
+- A desktop-only mode: snow behind your windows instead of in front.
+- Other seasons: rain, autumn leaves, cherry blossoms.
+- Build a snowman or throw snowballs with the mouse; a snowplow that clears the pile now and then.
+- Snow colour and opacity.
 
 Also: more menu languages and more tested lighting devices. Ideas and bug reports are welcome in [Issues](https://github.com/C1H4N/Snowtop/issues).
 

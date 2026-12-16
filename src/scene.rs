@@ -1,0 +1,2051 @@
+//! Sahne: kar yagisi, biriken kar, pencere ustu kar ve buz sarkitlari, somine, agac,
+//! kardan adam, Noel Baba ve klavye isik efektleri.
+//! "Sicak kartpostal" tarzi: yumusak beyazlar, sicak kirmizi/turuncu, isiklarda yumusak parlama.
+
+use crate::comp::Comp;
+use crate::kb::Lamp;
+use crate::rng::Rng;
+use crate::settings::Settings;
+use crate::winscan::{self, WinRect};
+use std::cell::Cell;
+use std::f32::consts::PI;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectComposition::*;
+use windows_numerics::{Matrix3x2, Vector2};
+
+// ---------- Renkler ----------
+const SNOW: u32 = 0xF6F9FD;
+const SNOW_MID: u32 = 0xE4ECF5;
+const SNOW_SHADE: u32 = 0xD0DCEA;
+const SNOW_EDGE: u32 = 0x9FB3CA;
+const RED: u32 = 0xC8323A;
+const DEEP_RED: u32 = 0xB52B30;
+const GOLD: u32 = 0xE1B84C;
+const GREEN: u32 = 0x2F6B45;
+const GREEN_DARK: u32 = 0x24563A;
+const WOOD: u32 = 0x5C3523;
+const BRICK: u32 = 0x9A4030;
+const MORTAR: u32 = 0x7C3326;
+const COAL: u32 = 0x2A2A30;
+const ICE: u32 = 0xDCEAF8;
+
+// parlama renkleri (comp::GLOW_COLORS ile ayni)
+const G_WARM: u32 = 0xFF9A3C;
+const G_RED: u32 = 0xFF4A3A;
+const G_GREEN: u32 = 0x6BE07A;
+const G_GOLD: u32 = 0xFFD36B;
+const G_BLUE: u32 = 0x7EC8FF;
+const G_WHITE: u32 = 0xFFF4DC;
+const G_FIRE: u32 = 0xFF6A1A;
+
+/// Ampul renkleri: (govde, parlama)
+const BULBS: [(u32, u32); 4] = [(0xE8473B, G_RED), (0xF4C24E, G_GOLD), (0x5DBB67, G_GREEN), (0x6FB4EA, G_BLUE)];
+
+#[inline]
+fn v(x: f32, y: f32) -> Vector2 {
+    Vector2 { X: x, Y: y }
+}
+
+fn hex(c: u32, a: f32) -> D2D1_COLOR_F {
+    D2D1_COLOR_F {
+        r: ((c >> 16) & 255) as f32 / 255.0,
+        g: ((c >> 8) & 255) as f32 / 255.0,
+        b: (c & 255) as f32 / 255.0,
+        a: a.clamp(0.0, 1.0),
+    }
+}
+
+fn aff(a: f32, b: f32, c: f32, d: f32, tx: f32, ty: f32) -> Matrix3x2 {
+    Matrix3x2 { M11: a, M12: b, M21: c, M22: d, M31: tx, M32: ty }
+}
+
+fn hash(k: f32) -> f32 {
+    ((k * 12.9898).sin() * 43758.547).fract().abs()
+}
+
+fn fire_level(t: f32, ph: f32) -> f32 {
+    (0.62 + 0.22 * (t * 7.3 + ph).sin() + 0.10 * (t * 13.1 + ph * 2.1).sin() + 0.06 * (t * 2.3 + ph * 0.7).sin())
+        .clamp(0.15, 1.0)
+}
+
+// ---------- Cizim yardimcisi ----------
+pub struct Painter<'a> {
+    ctx: &'a ID2D1DeviceContext,
+    brush: &'a ID2D1SolidColorBrush,
+    factory: &'a ID2D1Factory1,
+    glows: &'a [(u32, ID2D1RadialGradientBrush)],
+    amul: Cell<f32>,
+    ox: f32,
+    oy: f32,
+}
+
+impl<'a> Painter<'a> {
+    pub fn new(
+        ctx: &'a ID2D1DeviceContext,
+        brush: &'a ID2D1SolidColorBrush,
+        factory: &'a ID2D1Factory1,
+        glows: &'a [(u32, ID2D1RadialGradientBrush)],
+        ox: f32,
+        oy: f32,
+    ) -> Self {
+        Painter { ctx, brush, factory, glows, amul: Cell::new(1.0), ox, oy }
+    }
+    fn col(&self, c: u32, a: f32) {
+        let col = hex(c, a * self.amul.get());
+        unsafe { self.brush.SetColor(&col) }
+    }
+    fn circle(&self, x: f32, y: f32, r: f32, c: u32, a: f32) {
+        self.ellipse(x, y, r, r, c, a)
+    }
+    fn ellipse(&self, x: f32, y: f32, rx: f32, ry: f32, c: u32, a: f32) {
+        self.col(c, a);
+        unsafe { self.ctx.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: rx, radiusY: ry }, self.brush) }
+    }
+    fn rect(&self, l: f32, t: f32, r: f32, b: f32, c: u32, a: f32) {
+        self.col(c, a);
+        unsafe {
+            self.ctx.FillRectangle(
+                &D2D_RECT_F { left: l.min(r), top: t.min(b), right: l.max(r), bottom: t.max(b) },
+                self.brush,
+            )
+        }
+    }
+    fn rrect(&self, l: f32, t: f32, r: f32, b: f32, rad: f32, c: u32, a: f32) {
+        self.col(c, a);
+        unsafe {
+            self.ctx.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F { left: l.min(r), top: t.min(b), right: l.max(r), bottom: t.max(b) },
+                    radiusX: rad,
+                    radiusY: rad,
+                },
+                self.brush,
+            )
+        }
+    }
+    fn line(&self, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: u32, a: f32) {
+        self.col(c, a);
+        unsafe { self.ctx.DrawLine(v(x0, y0), v(x1, y1), self.brush, w, None) }
+    }
+    fn path(&self, c: u32, a: f32, f: impl FnOnce(&Sk)) {
+        unsafe {
+            let Ok(g) = self.factory.CreatePathGeometry() else { return };
+            let Ok(sink) = g.Open() else { return };
+            f(&Sk(&sink));
+            if sink.Close().is_ok() {
+                self.col(c, a);
+                self.ctx.FillGeometry(&g, self.brush, None);
+            }
+        }
+    }
+    /// Yumusak isik halesi (radyal gecis)
+    fn glow(&self, x: f32, y: f32, rx: f32, ry: f32, c: u32, a: f32) {
+        let a = a * self.amul.get();
+        if a <= 0.01 {
+            return;
+        }
+        let b = self.glows.iter().find(|(k, _)| *k == c).or(self.glows.first());
+        if let Some((_, b)) = b {
+            unsafe {
+                b.SetCenter(v(x, y));
+                b.SetRadiusX(rx);
+                b.SetRadiusY(ry);
+                b.SetOpacity(a.min(1.0));
+                self.ctx.FillEllipse(&D2D1_ELLIPSE { point: v(x, y), radiusX: rx, radiusY: ry }, b);
+            }
+        }
+    }
+    fn tf(&self, m: Matrix3x2) {
+        let m = Matrix3x2 { M31: m.M31 + self.ox, M32: m.M32 + self.oy, ..m };
+        unsafe { self.ctx.SetTransform(&m) }
+    }
+    fn reset(&self) {
+        self.tf(aff(1.0, 0.0, 0.0, 1.0, 0.0, 0.0));
+    }
+    /// y yukari yerel cerceve: ekran = (fx + k*x, fy - k*y)
+    fn frame(&self, k: f32, fx: f32, fy: f32) {
+        self.tf(aff(k, 0.0, 0.0, -k, fx, fy));
+    }
+    /// y yukari cerceve icinde (cx,cy) etrafinda donmus
+    fn frame_rot(&self, k: f32, fx: f32, fy: f32, deg: f32, cx: f32, cy: f32) {
+        let a = deg * PI / 180.0;
+        let (c, sn) = (a.cos(), a.sin());
+        self.tf(aff(k * c, -k * sn, -k * sn, -k * c, fx + k * cx, fy - k * cy));
+    }
+}
+
+/// Yol (path) olusturma kisayollari
+struct Sk<'a>(&'a ID2D1GeometrySink);
+impl Sk<'_> {
+    fn begin(&self, x: f32, y: f32) {
+        unsafe { self.0.BeginFigure(v(x, y), D2D1_FIGURE_BEGIN_FILLED) }
+    }
+    fn to(&self, x: f32, y: f32) {
+        unsafe { self.0.AddLine(v(x, y)) }
+    }
+    fn bez(&self, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32) {
+        unsafe {
+            self.0.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v(x1, y1), point2: v(x2, y2), point3: v(x3, y3) })
+        }
+    }
+    fn quad(&self, x1: f32, y1: f32, x2: f32, y2: f32) {
+        unsafe { self.0.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: v(x1, y1), point2: v(x2, y2) }) }
+    }
+    fn end(&self) {
+        unsafe { self.0.EndFigure(D2D1_FIGURE_END_CLOSED) }
+    }
+    /// Noktalardan gecen yumusak tepe cizgisi, alti `base` cizgisine kapali.
+    fn smooth_fill(&self, pts: &[(f32, f32)], base: f32) {
+        if pts.len() < 2 {
+            return;
+        }
+        self.begin(pts[0].0, base);
+        self.to(pts[0].0, pts[0].1);
+        for i in 0..pts.len() - 1 {
+            let (x0, y0) = pts[i];
+            let (x1, y1) = pts[i + 1];
+            self.quad(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
+        }
+        let last = pts[pts.len() - 1];
+        self.to(last.0, last.1);
+        self.to(last.0, base);
+        self.end();
+    }
+}
+
+// ---------- Sahne verileri ----------
+struct Sprite {
+    surf: IDCompositionSurface,
+    half: f32,
+}
+
+struct Flake {
+    x: f32,
+    y: f32,
+    vy: f32,
+    ph: f32,
+    sw: f32,
+    fr: f32,
+    b: usize,
+    vis: IDCompositionVisual2,
+}
+
+struct Clump {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    vis: IDCompositionVisual2,
+}
+
+struct Dust {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    life: f32,
+    max: f32,
+    vis: IDCompositionVisual3,
+}
+
+struct P {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    life: f32,
+    max: f32,
+    r: f32,
+    c: u32,
+}
+
+struct Spark {
+    x: f32,
+    depth: f32,
+    ph: f32,
+    fr: f32,
+}
+
+struct Cap {
+    id: isize,
+    l: f32,
+    t: f32,
+    w: f32,
+    h: Vec<f32>,
+    /// gorunen kisimlar (pencereye gore x)
+    ivs: Vec<(f32, f32)>,
+    vis: IDCompositionVisual2,
+    surf: Option<IDCompositionSurface>,
+    surf_w: u32,
+    dirty: bool,
+    since: f32,
+    seen: bool,
+    /// buz sarkitlari: (x, uzunluk, genislik)
+    ice: Vec<(f32, f32, f32)>,
+}
+
+struct Santa {
+    t: f32,
+    dur: f32,
+    dir: f32,
+    y0: f32,
+    ph: f32,
+    dust_acc: f32,
+}
+
+pub struct Scene {
+    w: f32,
+    h: f32,
+    s: f32,
+    ox: i32,
+    oy: i32,
+    st: Settings,
+    rng: Rng,
+    t: f32,
+
+    far: IDCompositionVisual2,
+    capsv: IDCompositionVisual2,
+    santav: IDCompositionVisual3,
+    dustv: IDCompositionVisual2,
+    decov: IDCompositionVisual3,
+    snowv: IDCompositionVisual3,
+    pilev: IDCompositionVisual3,
+    near: IDCompositionVisual2,
+
+    sprites: Vec<Sprite>,
+    clump_sp: Option<Sprite>,
+    dust_sp: Vec<Sprite>,
+    flakes: Vec<Flake>,
+    clumps: Vec<Clump>,
+    dust: Vec<Dust>,
+
+    cw: f32,
+    prof: Vec<f32>,
+    dep: Vec<f32>,
+    gmax: Vec<f32>,
+    pile_surf: Option<IDCompositionSurface>,
+    pile_sz: (u32, u32),
+    band_h: f32,
+    pile_t: f32,
+    sparks: Vec<Spark>,
+
+    caps: Vec<Cap>,
+    scan_t: f32,
+
+    deco_surf: Option<IDCompositionSurface>,
+    deco_sz: (u32, u32),
+    deco_pos: (f32, f32),
+    fire_x: f32,
+    tree_x: f32,
+    snow_surf: Option<IDCompositionSurface>,
+    snow_sz: (u32, u32),
+    snow_pos: (f32, f32),
+    snow_t: f32,
+
+    santa: Option<Santa>,
+    santa_surf: Option<IDCompositionSurface>,
+    santa_sz: (u32, u32),
+    santa_wait: f32,
+
+    embers: Vec<P>,
+    gust_wait: f32,
+    gust_t: f32,
+    gust_amp: f32,
+    deco_a: f32,
+    pile_a: f32,
+    deco_a_set: f32,
+    pile_a_set: f32,
+    blink_wait: f32,
+    blink: f32,
+    wave_wait: f32,
+    wave: f32,
+    ember_acc: f32,
+    motion: f32,
+    snow_changed: bool,
+}
+
+const M: f32 = 22.0; // dekor yuzeyindeki parlama payi (birim)
+
+impl Scene {
+    pub fn new(comp: &Comp, w: f32, h: f32, s: f32, ox: i32, oy: i32, st: Settings, seed: u64) -> windows::core::Result<Self> {
+        let mk = || comp.visual();
+        let mk3 = || comp.visual3();
+        let far = mk()?;
+        let capsv = mk()?;
+        let santav = mk3()?;
+        let dustv = mk()?;
+        let decov = mk3()?;
+        let snowv = mk3()?;
+        let pilev = mk3()?;
+        let near = mk()?;
+        unsafe {
+            for vis in [&far, &capsv] {
+                comp.root.AddVisual(vis, true, None::<&IDCompositionVisual>)?;
+            }
+            comp.root.AddVisual(&santav, true, None::<&IDCompositionVisual>)?;
+            comp.root.AddVisual(&dustv, true, None::<&IDCompositionVisual>)?;
+            comp.root.AddVisual(&decov, true, None::<&IDCompositionVisual>)?;
+            comp.root.AddVisual(&snowv, true, None::<&IDCompositionVisual>)?;
+            comp.root.AddVisual(&pilev, true, None::<&IDCompositionVisual>)?;
+            comp.root.AddVisual(&near, true, None::<&IDCompositionVisual>)?;
+            santav.SetVisible(false)?;
+        }
+        let mut sc = Scene {
+            w,
+            h,
+            s,
+            ox,
+            oy,
+            st,
+            rng: Rng::new(seed),
+            t: 0.0,
+            far,
+            capsv,
+            santav,
+            dustv,
+            decov,
+            snowv,
+            pilev,
+            near,
+            sprites: Vec::new(),
+            clump_sp: None,
+            dust_sp: Vec::new(),
+            flakes: Vec::new(),
+            clumps: Vec::new(),
+            dust: Vec::new(),
+            cw: (5.0 * s).max(4.0),
+            prof: Vec::new(),
+            dep: Vec::new(),
+            gmax: Vec::new(),
+            pile_surf: None,
+            pile_sz: (0, 0),
+            band_h: 0.0,
+            pile_t: 0.0,
+            sparks: Vec::new(),
+            caps: Vec::new(),
+            scan_t: 0.0,
+            deco_surf: None,
+            deco_sz: (0, 0),
+            deco_pos: (0.0, 0.0),
+            fire_x: 0.0,
+            tree_x: 0.0,
+            snow_surf: None,
+            snow_sz: (0, 0),
+            snow_pos: (0.0, 0.0),
+            snow_t: 0.0,
+            santa: None,
+            santa_surf: None,
+            santa_sz: (0, 0),
+            santa_wait: 18.0,
+            embers: Vec::new(),
+            gust_wait: 40.0,
+            gust_t: -1.0,
+            gust_amp: 0.0,
+            deco_a: 1.0,
+            pile_a: 1.0,
+            deco_a_set: -1.0,
+            pile_a_set: -1.0,
+            blink_wait: 3.0,
+            blink: 0.0,
+            wave_wait: 25.0,
+            wave: -1.0,
+            ember_acc: 0.0,
+            motion: 0.0,
+            snow_changed: false,
+        };
+        sc.rebuild_all(comp);
+        Ok(sc)
+    }
+
+    // ---------- Olcuier ----------
+    fn ds(&self) -> f32 {
+        self.s * [0.8, 1.0, 1.25][self.st.deco_size as usize]
+    }
+    fn pmax(&self) -> f32 {
+        [9.0, 15.0, 22.0, 30.0][self.st.pile_max as usize] * self.s
+    }
+    fn cmax(&self) -> f32 {
+        [5.0, 8.0, 12.0, 16.0][self.st.pile_max as usize] * self.s
+    }
+    fn wind_mul(&self) -> f32 {
+        [0.35, 1.0, 2.0][self.st.wind as usize]
+    }
+    fn fire_origin(&self) -> f32 {
+        self.deco_pos.0 + self.fire_x * self.ds()
+    }
+    fn tree_origin(&self) -> f32 {
+        self.deco_pos.0 + self.tree_x * self.ds()
+    }
+    fn snowman_cx(&self) -> f32 {
+        let ds = self.ds();
+        if self.st.side == 0 {
+            self.w - 78.0 * ds
+        } else {
+            78.0 * ds
+        }
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.motion > 0.0
+    }
+
+    /// Durum dosyasi icin: (kar tanesi, karli pencere, gorunen kar parcasi, en yuksek pencere kari px)
+    pub fn stats(&self) -> (usize, usize, usize, f32) {
+        let segs: usize = self.caps.iter().map(|c| c.ivs.len()).sum();
+        let mx = self.caps.iter().flat_map(|c| c.h.iter()).fold(0.0f32, |a, &b| a.max(b));
+        (self.flakes.len(), self.caps.len(), segs, mx)
+    }
+
+    // ---------- Kurulum ----------
+    fn rebuild_all(&mut self, comp: &Comp) {
+        self.build_sprites(comp);
+        self.build_flakes(comp);
+        self.layout_deco(comp);
+        self.init_ground(comp);
+        self.clear_caps();
+    }
+
+    pub fn resize(&mut self, comp: &Comp, w: f32, h: f32, s: f32, ox: i32, oy: i32) {
+        let saved = if self.st.save_snow { Some(self.dep.clone()) } else { None };
+        self.w = w;
+        self.h = h;
+        self.s = s;
+        self.ox = ox;
+        self.oy = oy;
+        self.cw = (5.0 * s).max(4.0);
+        self.rebuild_all(comp);
+        if let Some(d) = saved {
+            if d.len() == self.dep.len() {
+                self.dep = d;
+                self.clamp_ground();
+            }
+        }
+    }
+
+    /// Ayarlar degisti: sadece etkilenen parcalari yeniden kur.
+    pub fn apply(&mut self, comp: &Comp, n: Settings) {
+        let o = self.st;
+        self.st = n;
+        if o.flake_size != n.flake_size || o.glow != n.glow {
+            self.build_sprites(comp);
+            self.build_flakes(comp);
+        } else if o.density != n.density {
+            self.build_flakes(comp);
+        }
+        if o.deco_size != n.deco_size || o.side != n.side || o.fireplace != n.fireplace || o.tree != n.tree || o.snowman != n.snowman {
+            self.layout_deco(comp);
+            self.make_gmax();
+            self.clamp_ground();
+            self.pile_t = 0.0;
+        }
+        if o.pile_max != n.pile_max {
+            let keep = self.dep.clone();
+            self.init_ground(comp);
+            if keep.len() == self.dep.len() {
+                self.dep = keep;
+            }
+            self.clamp_ground();
+            self.clear_caps();
+        }
+        if o.ground != n.ground {
+            unsafe {
+                let _ = self.pilev.SetVisible(n.ground);
+            }
+        }
+        if o.caps != n.caps && !n.caps {
+            self.clear_caps();
+        }
+        if o.santa != n.santa {
+            self.santa_wait = self.santa_wait.min(self.santa_interval());
+        }
+    }
+
+    fn build_sprites(&mut self, comp: &Comp) {
+        let s = self.s;
+        let mul = [0.75, 1.0, 1.35][self.st.flake_size as usize];
+        let mut sprites = Vec::new();
+        for b in 0..8 {
+            let d = (b as f32 + 0.5) / 8.0;
+            let r = (0.9 + 2.3 * d) * s * mul;
+            let a = 0.45 + 0.5 * d;
+            let half = (r * 1.5 + 1.6 * s).ceil();
+            let sz = (half * 2.0) as u32;
+            if let Ok(surf) = comp.surface(sz, sz) {
+                let _ = comp.draw(&surf, |p| {
+                    p.circle(half + 0.6 * s, half + 0.8 * s, r, 0x5A6B80, a * 0.16);
+                    if r > 2.4 * s {
+                        p.circle(half, half, r * 1.45, 0xFFFFFF, a * 0.2);
+                    }
+                    p.circle(half, half, r, 0xFFFFFF, a);
+                });
+                sprites.push(Sprite { surf, half });
+            }
+        }
+        self.sprites = sprites;
+        let r = 2.2 * s * mul;
+        let half = (r * 1.4 + 1.6 * s).ceil();
+        self.clump_sp = comp.surface((half * 2.0) as u32, (half * 2.0) as u32).ok().map(|surf| {
+            let _ = comp.draw(&surf, |p| {
+                p.circle(half + 0.6 * s, half + 0.8 * s, r, 0x5A6B80, 0.18);
+                p.circle(half, half, r, 0xFFFFFF, 0.97);
+            });
+            Sprite { surf, half }
+        });
+        let glow = self.st.glow;
+        self.dust_sp = [(0xFFFFFF, G_WHITE), (0xF2D78A, G_GOLD)]
+            .iter()
+            .filter_map(|&(c, g)| {
+                let r = 1.3 * s;
+                let half = (5.0 * s).ceil();
+                let surf = comp.surface((half * 2.0) as u32, (half * 2.0) as u32).ok()?;
+                let _ = comp.draw(&surf, |p| {
+                    if glow {
+                        p.glow(half, half, half, half, g, 0.7);
+                    }
+                    p.circle(half, half, r, c, 1.0);
+                });
+                Some(Sprite { surf, half })
+            })
+            .collect();
+    }
+
+    fn target_count(&self) -> usize {
+        let base = [0.0, 55.0, 115.0, 210.0, 340.0][self.st.density as usize];
+        let area = (self.w / self.s) * (self.h / self.s) / (1707.0 * 1019.0);
+        (base * area.clamp(0.4, 3.0)) as usize
+    }
+
+    fn build_flakes(&mut self, comp: &Comp) {
+        unsafe {
+            let _ = self.far.RemoveAllVisuals();
+            let _ = self.near.RemoveAllVisuals();
+        }
+        self.flakes.clear();
+        self.clumps.clear();
+        if self.sprites.len() < 8 {
+            return;
+        }
+        let n = self.target_count();
+        for _ in 0..n {
+            let d = self.rng.f().powf(0.9);
+            let b = ((d * 8.0) as usize).min(7);
+            let Ok(vis) = comp.visual() else { continue };
+            unsafe {
+                let _ = vis.SetContent(&self.sprites[b].surf);
+                let parent = if b >= 4 { &self.near } else { &self.far };
+                let _ = parent.AddVisual(&vis, true, None::<&IDCompositionVisual>);
+            }
+            let mut f = Flake { x: 0.0, y: 0.0, vy: 0.0, ph: 0.0, sw: 0.0, fr: 1.0, b, vis };
+            Self::reset_flake(&mut self.rng, &mut f, self.w, self.h, self.s, self.st.density, true);
+            self.flakes.push(f);
+        }
+    }
+
+    fn reset_flake(rng: &mut Rng, f: &mut Flake, w: f32, h: f32, s: f32, density: u32, init: bool) {
+        let d = (f.b as f32 + rng.f()) / 8.0;
+        f.x = rng.range(-50.0 * s, w + 50.0 * s);
+        f.y = if init { rng.range(-20.0 * s, h) } else { rng.range(-70.0 * s, -8.0 * s) };
+        let storm = if density >= 4 { 1.3 } else { 1.0 };
+        f.vy = (16.0 + d * 40.0) * s * rng.range(0.85, 1.15) * storm;
+        f.ph = rng.range(0.0, 2.0 * PI);
+        f.sw = (5.0 + d * 10.0) * s;
+        f.fr = rng.range(0.5, 1.6);
+    }
+
+    // ---------- Dekor yerlesimi ----------
+    fn layout_deco(&mut self, comp: &Comp) {
+        let ds = self.ds();
+        // birimler: somine -6..90, agac 0..44, aralarinda 12
+        let (fire_x, tree_x) = if self.st.side == 0 { (M + 6.0, M + 108.0) } else { (M + 62.0, M) };
+        self.fire_x = fire_x;
+        self.tree_x = tree_x;
+        let wu = M * 2.0 + 152.0;
+        let hu = 108.0;
+        let sw = (wu * ds).ceil() as u32;
+        let sh = (hu * ds).ceil() as u32;
+        let x = if self.st.side == 0 {
+            26.0 * ds - fire_x * ds
+        } else {
+            self.w - 110.0 * ds - fire_x * ds
+        };
+        self.deco_pos = (x, self.h - sh as f32);
+        if (self.st.fireplace || self.st.tree) && (self.deco_surf.is_none() || self.deco_sz != (sw, sh)) {
+            self.deco_surf = comp.surface(sw, sh).ok();
+            self.deco_sz = (sw, sh);
+            unsafe {
+                if let Some(sf) = &self.deco_surf {
+                    let _ = self.decov.SetContent(sf);
+                }
+            }
+        }
+        unsafe {
+            let _ = self.decov.SetVisible(self.st.fireplace || self.st.tree);
+            let _ = self.decov.SetOffsetX2(self.deco_pos.0);
+            let _ = self.decov.SetOffsetY2(self.deco_pos.1);
+        }
+        // kardan adam
+        let snw = (70.0 * ds).ceil() as u32;
+        let snh = (92.0 * ds).ceil() as u32;
+        let cx = self.snowman_cx();
+        self.snow_pos = (cx - 35.0 * ds, self.h - snh as f32);
+        if self.st.snowman && (self.snow_surf.is_none() || self.snow_sz != (snw, snh)) {
+            self.snow_surf = comp.surface(snw, snh).ok();
+            self.snow_sz = (snw, snh);
+            unsafe {
+                if let Some(sf) = &self.snow_surf {
+                    let _ = self.snowv.SetContent(sf);
+                }
+            }
+        }
+        unsafe {
+            let _ = self.snowv.SetVisible(self.st.snowman);
+            let _ = self.snowv.SetOffsetX2(self.snow_pos.0);
+            let _ = self.snowv.SetOffsetY2(self.snow_pos.1);
+        }
+    }
+
+    // ---------- Yer kari ----------
+    fn init_ground(&mut self, comp: &Comp) {
+        let s = self.s;
+        let pm = self.pmax();
+        let n = (self.w / self.cw) as usize + 2;
+        let mut rng = Rng::new(0x5EED_1234 ^ (self.w as u64));
+        let (p1, p2, p3, p4) = (rng.range(0.0, 6.0), rng.range(0.0, 6.0), rng.range(0.0, 6.0), rng.range(0.0, 6.0));
+        // ruzgarin savurdugu kar yiginlari (asimetrik tepeler)
+        let mut drifts = Vec::new();
+        let count = ((self.w / s) / 220.0) as usize + 3;
+        for _ in 0..count {
+            drifts.push((
+                rng.range(0.0, self.w),
+                rng.range(30.0, 140.0) * s,
+                rng.range(0.18, 0.45) * pm,
+                if rng.f() < 0.5 { 1.0 } else { -1.0 },
+            ));
+        }
+        self.prof = (0..n)
+            .map(|i| {
+                let x = i as f32 * self.cw;
+                let xs = x / s;
+                let mut g = pm * 0.40
+                    + pm * 0.14 * (xs * 0.0042 + p1).sin()
+                    + pm * 0.09 * (xs * 0.0123 + p2).sin()
+                    + pm * 0.05 * (xs * 0.0310 + p3).sin()
+                    + pm * 0.025 * (xs * 0.0870 + p4).sin();
+                for &(cx, wd, hd, dir) in &drifts {
+                    let d = (x - cx) / wd;
+                    // ruzgar altinda dik, ustunde yumusak
+                    let k = if d * dir > 0.0 { d * 2.2 } else { d };
+                    g += hd * (-k * k).exp();
+                }
+                g.clamp(pm * 0.2, pm * 0.9)
+            })
+            .collect();
+        self.dep = vec![0.0; n];
+        self.make_gmax();
+        // parilti noktalari
+        self.sparks = (0..((self.w / s) / 34.0) as usize)
+            .map(|_| Spark {
+                x: rng.range(0.0, self.w),
+                depth: rng.range(0.15, 0.7),
+                ph: rng.range(0.0, 2.0 * PI),
+                fr: rng.range(0.25, 0.7),
+            })
+            .collect();
+        // yuzey
+        self.band_h = (pm + 16.0 * s).ceil();
+        let sz = (self.w.ceil() as u32, self.band_h as u32);
+        if self.pile_surf.is_none() || self.pile_sz != sz {
+            self.pile_surf = comp.surface(sz.0, sz.1).ok();
+            self.pile_sz = sz;
+            unsafe {
+                if let Some(sf) = &self.pile_surf {
+                    let _ = self.pilev.SetContent(sf);
+                }
+            }
+        }
+        unsafe {
+            let _ = self.pilev.SetOffsetX2(0.0);
+            let _ = self.pilev.SetOffsetY2(self.h - self.band_h);
+            let _ = self.pilev.SetVisible(self.st.ground);
+        }
+        self.pile_t = 0.0;
+    }
+
+    fn make_gmax(&mut self) {
+        let ds = self.ds();
+        let pm = self.pmax();
+        let n = self.prof.len();
+        let fo = self.fire_origin();
+        let to = self.tree_origin();
+        let sm = self.snowman_cx();
+        self.gmax = (0..n)
+            .map(|i| {
+                let x = i as f32 * self.cw;
+                let mut m = pm;
+                if self.st.fireplace && x >= fo - 8.0 * ds && x <= fo + 92.0 * ds {
+                    m = m.min(4.5 * ds); // ocak tasi gorunsun
+                }
+                if self.st.tree && x >= to + 13.0 * ds && x <= to + 31.0 * ds {
+                    m = m.min(7.0 * ds);
+                }
+                if self.st.snowman && (x - sm).abs() < 18.0 * ds {
+                    m = m.max(13.0 * ds).min(pm.max(13.0 * ds));
+                }
+                m
+            })
+            .collect();
+    }
+
+    fn clamp_ground(&mut self) {
+        for i in 0..self.dep.len().min(self.prof.len()) {
+            let room = (self.gmax[i] - self.prof[i].min(self.gmax[i])).max(0.0);
+            self.dep[i] = self.dep[i].clamp(0.0, room);
+        }
+        self.pile_t = 0.0;
+    }
+
+    fn ground_h(&self, i: usize) -> f32 {
+        (self.prof[i] + self.dep[i]).min(self.gmax[i])
+    }
+
+    fn ground_at(&self, x: f32) -> f32 {
+        if self.prof.is_empty() {
+            return 0.0;
+        }
+        let i = ((x / self.cw).round() as isize).clamp(0, self.prof.len() as isize - 1) as usize;
+        self.ground_h(i)
+    }
+
+    pub fn clear_snow(&mut self) {
+        self.dep.iter_mut().for_each(|d| *d = 0.0);
+        for c in &mut self.caps {
+            c.h.iter_mut().for_each(|h| *h = 0.6 * self.s);
+            c.dirty = true;
+        }
+        self.pile_t = 0.0;
+        self.snow_changed = true;
+    }
+
+    pub fn snow_data(&self) -> (f32, f32, &[f32]) {
+        (self.w, self.cw, &self.dep)
+    }
+
+    pub fn load_snow(&mut self, w: f32, cw: f32, dep: &[f32], melt_px: f32) {
+        if (w - self.w).abs() < 1.0 && (cw - self.cw).abs() < 0.01 && dep.len() == self.dep.len() {
+            for (d, &s) in self.dep.iter_mut().zip(dep.iter()) {
+                *d = (s - melt_px).max(0.0);
+            }
+            self.clamp_ground();
+        }
+    }
+
+    /// Kaydedilmesi gereken degisiklik oldu mu (ve bayragi sifirla)
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::replace(&mut self.snow_changed, false)
+    }
+
+    // ---------- Pencere ustu kar ----------
+    fn clear_caps(&mut self) {
+        unsafe {
+            let _ = self.capsv.RemoveAllVisuals();
+        }
+        self.caps.clear();
+    }
+
+    fn rescan(&mut self, comp: &Comp, own: windows::Win32::Foundation::HWND) {
+        let s = self.s;
+        let wins: Vec<WinRect> = winscan::scan(own, self.ox, self.oy, 160.0 * s, 100.0 * s);
+        for c in &mut self.caps {
+            c.seen = false;
+        }
+        let cmax = self.cmax();
+        for (i, w) in wins.iter().enumerate() {
+            if w.maximized || w.t < 6.0 * s || w.t > self.h - 40.0 * s || w.r < 0.0 || w.l > self.w {
+                continue;
+            }
+            let width = w.r - w.l;
+            // ustteki pencerelerin kapattigi kisimlari cikar
+            let mut ivs: Vec<(f32, f32)> = vec![(w.l.max(0.0), w.r.min(self.w))];
+            for o in &wins[..i] {
+                if o.t <= w.t + 2.0 && o.b > w.t - cmax - 3.0 * s {
+                    let mut next = Vec::with_capacity(ivs.len() + 1);
+                    for &(a, b) in &ivs {
+                        if o.r <= a || o.l >= b {
+                            next.push((a, b));
+                        } else {
+                            if o.l > a {
+                                next.push((a, o.l));
+                            }
+                            if o.r < b {
+                                next.push((o.r, b));
+                            }
+                        }
+                    }
+                    ivs = next;
+                    if ivs.is_empty() {
+                        break;
+                    }
+                }
+            }
+            let ivs: Vec<(f32, f32)> = ivs
+                .into_iter()
+                .filter(|(a, b)| b - a > 6.0 * s)
+                .map(|(a, b)| (a - w.l, b - w.l))
+                .collect();
+            let idx = match self.caps.iter().position(|c| c.id == w.id) {
+                Some(k) => k,
+                None => {
+                    let Ok(vis) = comp.visual() else { continue };
+                    unsafe {
+                        let _ = self.capsv.AddVisual(&vis, true, None::<&IDCompositionVisual>);
+                    }
+                    let n = (width / self.cw) as usize + 1;
+                    let mut h = vec![0.0f32; n];
+                    for (j, hv) in h.iter_mut().enumerate() {
+                        *hv = 1.2 * s + 0.5 * s * ((j as f32) * 0.7).sin();
+                    }
+                    taper(&mut h, cmax);
+                    let mut r = Rng::new(w.id as u64 ^ 0x9E37_79B9);
+                    let mut ice = Vec::new();
+                    let mut x = r.range(16.0, 60.0) * s;
+                    while x < width - 150.0 * s {
+                        ice.push((x, r.range(4.0, 10.0) * s, r.range(1.6, 2.8) * s));
+                        x += r.range(40.0, 120.0) * s;
+                    }
+                    self.caps.push(Cap {
+                        id: w.id,
+                        l: w.l,
+                        t: w.t,
+                        w: width,
+                        h,
+                        ivs: Vec::new(),
+                        vis,
+                        surf: None,
+                        surf_w: 0,
+                        dirty: true,
+                        since: 1.0,
+                        seen: true,
+                        ice,
+                    });
+                    self.caps.len() - 1
+                }
+            };
+            let c = &mut self.caps[idx];
+            c.seen = true;
+            if c.ivs != ivs {
+                c.ivs = ivs;
+                c.dirty = true;
+            }
+        }
+        // kapanan / kucultulen pencerelerin kari kaybolur
+        let capsv = &self.capsv;
+        self.caps.retain(|c| {
+            if !c.seen {
+                unsafe {
+                    let _ = capsv.RemoveVisual(&c.vis);
+                }
+            }
+            c.seen
+        });
+    }
+
+    /// Her karede pencere konumlarini oku: kar pencereyle birlikte akici hareket eder.
+    fn track_caps(&mut self, comp: &Comp, dt: f32) {
+        let s = self.s;
+        let cmax = self.cmax();
+        let above = cmax + 3.0 * s;
+        let mut spawn: Vec<(f32, f32, f32, f32)> = Vec::new();
+        for c in &mut self.caps {
+            if let Some((l, t, r, _)) = winscan::rect_of(c.id, self.ox, self.oy) {
+                let (dx, dy) = (l - c.l, t - c.t);
+                let moved = (dx * dx + dy * dy).sqrt();
+                if moved > 0.4 {
+                    self.motion = 0.7;
+                    let speed = moved / dt.max(0.001);
+                    let thr = 450.0 * s;
+                    if speed > thr {
+                        // hizli surukleme: kar silkelenir
+                        let f = (((speed - thr) / (2600.0 * s)).min(1.0) * (dt * 7.0).min(1.0)).min(0.6);
+                        let (vx, vy) = (dx / dt.max(0.001), dy / dt.max(0.001));
+                        for (j, hv) in c.h.iter_mut().enumerate() {
+                            let lost = *hv * f;
+                            if lost > 0.7 * s && j % 3 == 0 && spawn.len() < 14 {
+                                spawn.push((l + j as f32 * self.cw, t - *hv * 0.5, vx * 0.25, vy * 0.25));
+                            }
+                            *hv -= lost;
+                        }
+                        c.dirty = true;
+                    }
+                    c.l = l;
+                    c.t = t;
+                }
+                let width = r - l;
+                if (c.w - width).abs() > 1.0 {
+                    let n = (width / self.cw) as usize + 1;
+                    let old = std::mem::take(&mut c.h);
+                    c.h = (0..n)
+                        .map(|j| {
+                            let src = (j as f32 / n.max(1) as f32 * old.len() as f32) as usize;
+                            old.get(src).copied().unwrap_or(1.0 * s)
+                        })
+                        .collect();
+                    taper(&mut c.h, cmax);
+                    c.w = width;
+                    c.dirty = true;
+                    self.motion = 0.7;
+                }
+            }
+            unsafe {
+                let _ = c.vis.SetOffsetX2(c.l);
+                let _ = c.vis.SetOffsetY2(c.t - above);
+            }
+        }
+        for (x, y, vx, vy) in spawn {
+            let jx = self.rng.range(-30.0, 30.0) * s;
+            let jy = self.rng.range(20.0, 60.0) * s;
+            self.spawn_clump(comp, x, y, vx + jx, vy.max(0.0) + jy);
+        }
+    }
+
+    fn spawn_clump(&mut self, comp: &Comp, x: f32, y: f32, vx: f32, vy: f32) {
+        let Some(sp) = &self.clump_sp else { return };
+        let Ok(vis) = comp.visual() else { return };
+        unsafe {
+            let _ = vis.SetContent(&sp.surf);
+            let _ = vis.SetOffsetX2(x - sp.half);
+            let _ = vis.SetOffsetY2(y - sp.half);
+            let _ = self.near.AddVisual(&vis, true, None::<&IDCompositionVisual>);
+        }
+        self.clumps.push(Clump { x, y, vx, vy, vis });
+    }
+
+    fn draw_caps(&mut self, comp: &Comp, dt: f32) {
+        let s = self.s;
+        let cmax = self.cmax();
+        let above = cmax + 3.0 * s;
+        let below = 11.0 * s;
+        let hh = (above + below).ceil() as u32;
+        let cw = self.cw;
+        let glow = self.st.glow;
+        let t = self.t;
+        for c in &mut self.caps {
+            c.since += dt;
+            if !c.dirty || c.since < 0.1 {
+                continue;
+            }
+            let sw = c.w.ceil().max(1.0) as u32;
+            if c.surf.is_none() || c.surf_w != sw {
+                c.surf = comp.surface(sw, hh).ok();
+                c.surf_w = sw;
+                unsafe {
+                    if let Some(sf) = &c.surf {
+                        let _ = c.vis.SetContent(sf);
+                    }
+                }
+            }
+            let Some(sf) = &c.surf else { continue };
+            let base = above + 1.5 * s; // pencere ust cizgisinin biraz alti
+            let top_line = above;
+            let _ = comp.draw(sf, |p| {
+                for &(a, b) in &c.ivs {
+                    let j0 = ((a / cw).floor().max(0.0)) as usize;
+                    let j1 = ((b / cw).ceil() as usize).min(c.h.len().saturating_sub(1));
+                    if j1 <= j0 {
+                        continue;
+                    }
+                    let mk = |mul: f32, add: f32| -> Vec<(f32, f32)> {
+                        (j0..=j1)
+                            .map(|j| ((j as f32 * cw).clamp(a, b), top_line - c.h[j] * mul - add))
+                            .collect()
+                    };
+                    p.path(SNOW_EDGE, 0.35, |k| k.smooth_fill(&mk(1.0, 0.8 * s), base));
+                    p.path(SNOW, 1.0, |k| k.smooth_fill(&mk(1.0, 0.0), base));
+                    p.path(SNOW_SHADE, 0.85, |k| k.smooth_fill(&mk(0.3, -0.6 * s), base));
+                    // buz sarkitlari
+                    for &(x, len, wd) in &c.ice {
+                        if x < a || x > b {
+                            continue;
+                        }
+                        let j = ((x / cw) as usize).min(c.h.len() - 1);
+                        let grow = ((c.h[j] - 2.0 * s) / (3.0 * s)).clamp(0.0, 1.0);
+                        if grow <= 0.0 {
+                            continue;
+                        }
+                        let l = len * grow;
+                        p.path(ICE, 0.82, |k| {
+                            k.begin(x - wd / 2.0, base - 0.5 * s);
+                            k.to(x + wd / 2.0, base - 0.5 * s);
+                            k.quad(x + wd * 0.2, base + l * 0.6, x + 0.2 * s, base + l);
+                            k.quad(x - wd * 0.15, base + l * 0.6, x - wd / 2.0, base - 0.5 * s);
+                            k.end();
+                        });
+                        p.line(x - wd * 0.15, base + 0.5 * s, x - 0.1 * s, base + l * 0.7, 0.6 * s, 0xFFFFFF, 0.6);
+                        if glow {
+                            let tw = (t * 0.9 + x * 0.05).sin().max(0.0).powi(12);
+                            if tw > 0.05 {
+                                p.glow(x, base + l * 0.85, 3.5 * s, 3.5 * s, G_BLUE, tw * 0.8);
+                            }
+                        }
+                    }
+                }
+            });
+            c.dirty = false;
+            c.since = 0.0;
+        }
+    }
+
+    // ---------- Noel Baba ----------
+    fn santa_interval(&mut self) -> f32 {
+        match self.st.santa {
+            0 => f32::MAX,
+            1 => self.rng.range(480.0, 720.0),
+            2 => self.rng.range(240.0, 420.0),
+            _ => self.rng.range(90.0, 180.0),
+        }
+    }
+
+    pub fn summon_santa(&mut self, comp: &Comp) {
+        if self.santa.is_none() {
+            self.spawn_santa(comp);
+        }
+    }
+
+    fn spawn_santa(&mut self, comp: &Comp) {
+        let dir = if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
+        let speed = 150.0 * self.s;
+        let k = 1.25 * self.s;
+        let sz = ((123.0 * k + 6.0).ceil() as u32, (40.0 * k + 6.0).ceil() as u32);
+        if self.santa_surf.is_none() || self.santa_sz != sz {
+            self.santa_surf = comp.surface(sz.0, sz.1).ok();
+            self.santa_sz = sz;
+            unsafe {
+                if let Some(sf) = &self.santa_surf {
+                    let _ = self.santav.SetContent(sf);
+                }
+            }
+        }
+        self.santa = Some(Santa {
+            t: 0.0,
+            dur: (self.w + 520.0 * self.s) / speed,
+            dir,
+            y0: self.h * self.rng.range(0.09, 0.2),
+            ph: self.rng.range(0.0, 2.0 * PI),
+            dust_acc: 0.0,
+        });
+        unsafe {
+            let _ = self.santav.SetVisible(true);
+        }
+    }
+
+    fn santa_pos(&self, sa: &Santa) -> (f32, f32) {
+        let p = sa.t / sa.dur;
+        let span = self.w + 520.0 * self.s;
+        let x = if sa.dir > 0.0 { -260.0 * self.s + span * p } else { self.w + 260.0 * self.s - span * p };
+        let y = sa.y0 - (p * PI).sin() * 34.0 * self.s
+            + (p * PI * 3.0 + sa.ph).sin() * 12.0 * self.s
+            + (self.t * 6.0).sin() * 1.5 * self.s;
+        (x, y)
+    }
+
+    /// Noel Baba'nin ekrandaki yatay konumu 0..1 (klavye efekti icin)
+    fn santa_t(&self) -> Option<f32> {
+        self.santa.as_ref().map(|sa| (self.santa_pos(sa).0 / self.w).clamp(-0.2, 1.2))
+    }
+
+    // ---------- Guncelleme ----------
+    pub fn update(&mut self, comp: &Comp, own: windows::Win32::Foundation::HWND, dt: f32, cx: f32, cy: f32) {
+        let s = self.s;
+        self.t += dt;
+        let t = self.t;
+        self.motion = (self.motion - dt).max(0.0);
+
+        // pencereler: tam tarama seyrek, konum takibi her karede
+        if self.st.caps {
+            self.scan_t -= dt;
+            if self.scan_t <= 0.0 {
+                self.scan_t = if self.motion > 0.0 { 0.08 } else { 0.25 };
+                self.rescan(comp, own);
+            }
+            self.track_caps(comp, dt);
+        }
+
+        // ruzgar: yavas degisen esinti + arada bir tipi
+        self.gust_wait -= dt;
+        if self.gust_wait <= 0.0 && self.gust_t < 0.0 {
+            self.gust_t = 0.0;
+            self.gust_amp = self.rng.range(25.0, 45.0) * s * if self.rng.f() < 0.5 { -1.0 } else { 1.0 };
+        }
+        let mut gust = 0.0;
+        if self.gust_t >= 0.0 {
+            self.gust_t += dt;
+            let p = self.gust_t / 7.0;
+            gust = self.gust_amp * (p * PI).sin().max(0.0);
+            if p >= 1.0 {
+                self.gust_t = -1.0;
+                self.gust_wait = self.rng.range(45.0, 95.0);
+            }
+        }
+        let wind = (11.0 * s * (t * 0.05).sin() + 6.0 * s * (t * 0.13 + 1.0).sin() + gust) * self.wind_mul();
+
+        self.update_flakes(dt, wind, cx, cy);
+        self.update_clumps(dt);
+
+        // yer kari: sadece yeni yigilan kar yavasca yumusar (sekil korunur)
+        let k = (0.12 * dt).min(0.3);
+        let melt = if self.st.melt { 0.0025 * s * dt } else { 0.0 };
+        let n = self.dep.len();
+        for i in 1..n.saturating_sub(1) {
+            let avg = 0.5 * (self.dep[i - 1] + self.dep[i + 1]);
+            self.dep[i] += (avg - self.dep[i]) * k;
+            self.dep[i] = (self.dep[i] - melt).max(0.0);
+        }
+        if melt > 0.0 {
+            for c in &mut self.caps {
+                for hv in &mut c.h {
+                    *hv = (*hv - melt).max(0.5 * s);
+                }
+            }
+        }
+
+        // somine kivilcimlari (somine yerel birimleri, y yukari)
+        if self.st.fireplace {
+            self.ember_acc += dt * 4.0;
+            while self.ember_acc >= 1.0 {
+                self.ember_acc -= 1.0;
+                let max = self.rng.range(0.9, 1.6);
+                let e = P {
+                    x: 42.0 + self.rng.range(-9.0, 9.0),
+                    y: 18.0,
+                    vx: self.rng.range(-5.0, 5.0),
+                    vy: self.rng.range(14.0, 24.0),
+                    life: max,
+                    max,
+                    r: self.rng.range(0.6, 1.0),
+                    c: if self.rng.f() < 0.5 { 0xFFA548 } else { 0xFFD27A },
+                };
+                self.embers.push(e);
+            }
+            for e in &mut self.embers {
+                e.x += (e.vx + (t * 5.0 + e.max * 10.0).sin() * 3.0) * dt;
+                e.y += e.vy * dt;
+                e.life -= dt;
+            }
+            self.embers.retain(|e| e.life > 0.0 && e.y < 45.0);
+        }
+
+        // Noel Baba
+        if self.santa.is_none() && self.st.santa > 0 {
+            self.santa_wait -= dt;
+            if self.santa_wait <= 0.0 {
+                self.spawn_santa(comp);
+            }
+        }
+        if let Some(mut sa) = self.santa.take() {
+            sa.t += dt;
+            sa.dust_acc += dt;
+            let (x, y) = self.santa_pos(&sa);
+            let k = 1.25 * s;
+            while sa.dust_acc > 0.035 {
+                sa.dust_acc -= 0.035;
+                let gold = self.rng.f() >= 0.6;
+                let max = self.rng.range(0.9, 1.6);
+                let (px, py) = (
+                    x - sa.dir * 26.0 * k + self.rng.range(-3.0, 3.0) * s,
+                    y + 5.0 * k + self.rng.range(-2.0, 2.0) * s,
+                );
+                let (vx, vy) = (self.rng.range(-8.0, 8.0) * s, self.rng.range(4.0, 18.0) * s);
+                if let (Some(sp), Ok(vis)) = (self.dust_sp.get(gold as usize), comp.visual3()) {
+                    unsafe {
+                        let _ = vis.SetContent(&sp.surf);
+                        let _ = self.dustv.AddVisual(&vis, true, None::<&IDCompositionVisual>);
+                    }
+                    self.dust.push(Dust { x: px, y: py, vx, vy, life: max, max, vis });
+                }
+            }
+            if sa.t < sa.dur {
+                self.santa = Some(sa);
+            } else {
+                self.santa_wait = self.santa_interval();
+                unsafe {
+                    let _ = self.santav.SetVisible(false);
+                }
+            }
+        }
+        let half = self.dust_sp.first().map(|d| d.half).unwrap_or(0.0);
+        let dustv = &self.dustv;
+        self.dust.retain_mut(|p| {
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= dt;
+            unsafe {
+                if p.life <= 0.0 {
+                    let _ = dustv.RemoveVisual(&p.vis);
+                    return false;
+                }
+                let _ = p.vis.SetOffsetX2(p.x - half);
+                let _ = p.vis.SetOffsetY2(p.y - half);
+                let _ = p.vis.SetOpacity2((p.life / p.max) * 0.95);
+            }
+            true
+        });
+
+        // fare yaklasinca saydamlasma
+        let m = 10.0 * s;
+        let inside = |l: f32, tp: f32, r: f32, b: f32| cx >= l - m && cx <= r + m && cy >= tp - m && cy <= b + m;
+        let (dx, dy) = self.deco_pos;
+        let (sx, sy) = self.snow_pos;
+        let over_deco = self.st.hover_fade
+            && (((self.st.fireplace || self.st.tree)
+                && inside(dx + 10.0 * s, dy + 10.0 * s, dx + self.deco_sz.0 as f32 - 10.0 * s, self.h))
+                || (self.st.snowman && inside(sx, sy, sx + self.snow_sz.0 as f32, self.h)));
+        // sadece imlec gercekten karin ustundeyse (o noktadaki kar yuksekligi + kucuk pay)
+        let over_pile = self.st.hover_fade
+            && self.st.ground
+            && cx >= 0.0
+            && cx <= self.w
+            && cy >= self.h - self.ground_at(cx) - 6.0 * s
+            && cy <= self.h + 2.0;
+        let k = (dt * 6.0).min(1.0);
+        self.deco_a += ((if over_deco { 0.12 } else { 1.0 }) - self.deco_a) * k;
+        self.pile_a += ((if over_pile { 0.22 } else { 1.0 }) - self.pile_a) * k;
+
+        // kardan adam goz kirpma ve el sallama
+        self.blink_wait -= dt;
+        if self.blink_wait <= 0.0 {
+            self.blink = 0.14;
+            self.blink_wait = self.rng.range(3.5, 7.0);
+        }
+        self.blink = (self.blink - dt).max(0.0);
+        self.wave_wait -= dt;
+        if self.wave_wait <= 0.0 && self.wave < 0.0 {
+            self.wave = 0.0;
+        }
+        if self.wave >= 0.0 {
+            self.wave += dt;
+            if self.wave > 2.2 {
+                self.wave = -1.0;
+                self.wave_wait = self.rng.range(20.0, 40.0);
+            }
+        }
+    }
+
+    fn update_flakes(&mut self, dt: f32, wind: f32, cx: f32, cy: f32) {
+        let s = self.s;
+        let t = self.t;
+        let (w, h) = (self.w, self.h);
+        let cw = self.cw;
+        let cmax = self.cmax();
+        let ground_on = self.st.ground;
+        let density = self.st.density;
+        let rad = 70.0 * s;
+        let span = w + 120.0 * s;
+        let Scene { flakes, caps, prof, dep, gmax, rng, sprites, snow_changed, .. } = self;
+        for f in flakes.iter_mut() {
+            let d = (f.b as f32 + 0.5) / 8.0;
+            let mut x = f.x + (wind * (0.35 + 0.65 * d) + (t * f.fr + f.ph).sin() * f.sw) * dt;
+            let mut y = f.y;
+            let (dx, dy) = (x - cx, y - cy);
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist < rad && dist > 0.1 {
+                let push = (1.0 - dist / rad) * 140.0 * s * dt;
+                x += dx / dist * push;
+                y += dy / dist * push * 0.4;
+            }
+            let ny = y + f.vy * dt;
+            let r = (0.9 + 2.3 * d) * s;
+            let mut landed = false;
+            if f.b >= 4 {
+                // pencere ustleri
+                'caps: for c in caps.iter_mut() {
+                    let lx = x - c.l;
+                    for &(a, b) in &c.ivs {
+                        if lx >= a && lx <= b {
+                            let j = (lx / cw) as isize;
+                            let len = c.h.len() as isize;
+                            let hv = if j >= 0 && j < len { c.h[j as usize] } else { 0.0 };
+                            let top = c.t - hv;
+                            if y < top && ny >= top {
+                                let amt = 0.6 * s * (r / (2.0 * s));
+                                for kk in -2isize..=2 {
+                                    let q = j + kk;
+                                    if q >= 0 && q < len {
+                                        let lim = cmax * edge_factor(q as usize, c.h.len());
+                                        let wgt = (-((kk * kk) as f32) / 2.5).exp();
+                                        c.h[q as usize] = (c.h[q as usize] + amt * wgt).min(lim);
+                                    }
+                                }
+                                c.dirty = true;
+                                landed = true;
+                                break 'caps;
+                            }
+                        }
+                    }
+                }
+                // gorev cubugu ustu
+                if !landed && ground_on && !prof.is_empty() {
+                    let i = ((x / cw).round() as isize).clamp(0, prof.len() as isize - 1) as usize;
+                    let g = (prof[i] + dep[i]).min(gmax[i]);
+                    if ny >= h - g {
+                        let amt = 0.5 * s * (r / (2.0 * s));
+                        for kk in -3isize..=3 {
+                            let q = i as isize + kk;
+                            if q < 0 || q >= prof.len() as isize {
+                                continue;
+                            }
+                            let q = q as usize;
+                            let wgt = (-((kk * kk) as f32) / 4.5).exp();
+                            let room = (gmax[q] - prof[q].min(gmax[q])).max(0.0);
+                            dep[q] = (dep[q] + amt * wgt).min(room);
+                        }
+                        *snow_changed = true;
+                        landed = true;
+                    }
+                }
+                if !landed && ny >= h {
+                    landed = true;
+                }
+            } else if ny >= h - 2.0 * s * (1.0 - d) {
+                landed = true;
+            }
+            if landed {
+                Self::reset_flake(rng, f, w, h, s, density, false);
+            } else {
+                y = ny;
+                if x < -60.0 * s {
+                    x += span;
+                } else if x > w + 60.0 * s {
+                    x -= span;
+                }
+                f.x = x;
+                f.y = y;
+            }
+            let half = sprites.get(f.b).map(|sp| sp.half).unwrap_or(0.0);
+            unsafe {
+                let _ = f.vis.SetOffsetX2(f.x - half);
+                let _ = f.vis.SetOffsetY2(f.y - half);
+            }
+        }
+    }
+
+    fn update_clumps(&mut self, dt: f32) {
+        let s = self.s;
+        let h = self.h;
+        let half = self.clump_sp.as_ref().map(|c| c.half).unwrap_or(0.0);
+        let mut landed: Vec<(f32, f32)> = Vec::new();
+        let near = &self.near;
+        let ground_on = self.st.ground;
+        let (prof, dep, gmax, cw) = (&self.prof, &self.dep, &self.gmax, self.cw);
+        self.clumps.retain_mut(|c| {
+            c.vx *= 1.0 - (1.5 * dt).min(1.0);
+            c.vy += 260.0 * s * dt;
+            c.x += c.vx * dt;
+            c.y += c.vy * dt;
+            let g = if ground_on && !prof.is_empty() {
+                let i = ((c.x / cw).round() as isize).clamp(0, prof.len() as isize - 1) as usize;
+                (prof[i] + dep[i]).min(gmax[i])
+            } else {
+                0.0
+            };
+            if c.y >= h - g {
+                landed.push((c.x, 0.8 * s));
+                unsafe {
+                    let _ = near.RemoveVisual(&c.vis);
+                }
+                return false;
+            }
+            unsafe {
+                let _ = c.vis.SetOffsetX2(c.x - half);
+                let _ = c.vis.SetOffsetY2(c.y - half);
+            }
+            true
+        });
+        if ground_on {
+            for (x, amt) in landed {
+                let i = ((x / self.cw).round() as isize).clamp(0, self.dep.len() as isize - 1) as usize;
+                for kk in -2isize..=2 {
+                    let q = i as isize + kk;
+                    if q >= 0 && (q as usize) < self.dep.len() {
+                        let q = q as usize;
+                        let room = (self.gmax[q] - self.prof[q].min(self.gmax[q])).max(0.0);
+                        self.dep[q] = (self.dep[q] + amt).min(room);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- Cizim (her kare) ----------
+    pub fn render(&mut self, comp: &Comp, dt: f32) {
+        // saydamlik
+        unsafe {
+            if (self.deco_a - self.deco_a_set).abs() > 0.01 {
+                let _ = self.decov.SetOpacity2(self.deco_a);
+                let _ = self.snowv.SetOpacity2(self.deco_a);
+                self.deco_a_set = self.deco_a;
+            }
+            if (self.pile_a - self.pile_a_set).abs() > 0.01 {
+                let _ = self.pilev.SetOpacity2(self.pile_a);
+                self.pile_a_set = self.pile_a;
+            }
+        }
+        if self.st.caps {
+            self.draw_caps(comp, dt);
+        }
+        // yer kari: 12 FPS yeterli (yavas degisir, parilti icin)
+        self.pile_t -= dt;
+        if self.st.ground && self.pile_t <= 0.0 {
+            self.pile_t = 1.0 / 12.0;
+            if let Some(sf) = self.pile_surf.clone() {
+                let _ = comp.draw(&sf, |p| self.draw_pile(p));
+            }
+        }
+        // somine + agac (alev ve isiklar icin her kare)
+        if self.st.fireplace || self.st.tree {
+            if let Some(sf) = self.deco_surf.clone() {
+                let _ = comp.draw(&sf, |p| self.draw_deco(p));
+            }
+        }
+        // kardan adam: 15 FPS
+        self.snow_t -= dt;
+        if self.st.snowman && self.snow_t <= 0.0 {
+            self.snow_t = 1.0 / 15.0;
+            if let Some(sf) = self.snow_surf.clone() {
+                let _ = comp.draw(&sf, |p| {
+                    let ds = self.ds();
+                    p.frame(ds, 35.0 * ds, self.snow_sz.1 as f32 - 3.0 * ds);
+                    self.draw_snowman(p);
+                });
+            }
+        }
+        // Noel Baba
+        if let (Some(sa), Some(sf)) = (&self.santa, self.santa_surf.clone()) {
+            let k = 1.25 * self.s;
+            let (x, y) = self.santa_pos(sa);
+            let oxs = if sa.dir > 0.0 { 26.0 * k + 3.0 } else { self.santa_sz.0 as f32 - (26.0 * k + 3.0) };
+            let oys = 30.0 * k + 3.0;
+            let dir = sa.dir;
+            let _ = comp.draw(&sf, |p| {
+                p.tf(aff(dir * k, 0.0, 0.0, k, oxs, oys));
+                self.draw_santa(p);
+            });
+            unsafe {
+                let _ = self.santav.SetOffsetX2(x - oxs);
+                let _ = self.santav.SetOffsetY2(y - oys);
+            }
+        }
+    }
+
+    fn draw_pile(&self, p: &Painter) {
+        let s = self.s;
+        let bh = self.band_h;
+        let n = self.prof.len();
+        let hg: Vec<f32> = (0..n).map(|i| self.ground_h(i)).collect();
+        let pts = |mul: f32, add: f32| -> Vec<(f32, f32)> {
+            hg.iter().enumerate().map(|(i, g)| (i as f32 * self.cw, bh - g * mul - add)).collect()
+        };
+        let bottom = bh + 1.0;
+        p.path(SNOW_EDGE, 0.35, |k| k.smooth_fill(&pts(1.0, 0.9 * s), bottom));
+        p.path(SNOW, 1.0, |k| k.smooth_fill(&pts(1.0, 0.0), bottom));
+        p.path(SNOW_MID, 0.75, |k| k.smooth_fill(&pts(0.66, 0.0), bottom));
+        p.path(SNOW_SHADE, 0.9, |k| k.smooth_fill(&pts(0.32, 0.0), bottom));
+        // ust kenarda ince parlak cizgi
+        p.path(0xFFFFFF, 0.9, |k| {
+            let top = pts(1.0, 0.0);
+            let lower = pts(1.0, -1.1 * s);
+            if top.len() < 2 {
+                return;
+            }
+            k.begin(top[0].0, top[0].1);
+            for q in top.iter().skip(1) {
+                k.to(q.0, q.1);
+            }
+            for q in lower.iter().rev() {
+                k.to(q.0, q.1);
+            }
+            k.end();
+        });
+        // kar parilti
+        if self.st.glow {
+            for sp in &self.sparks {
+                let tw = (self.t * sp.fr * 2.0 * PI + sp.ph).sin().max(0.0).powi(16);
+                if tw < 0.04 {
+                    continue;
+                }
+                let g = self.ground_at(sp.x);
+                let y = bh - g * (1.0 - sp.depth);
+                let r = 2.6 * s * tw;
+                p.glow(sp.x, y, 5.0 * s, 5.0 * s, G_BLUE, tw * 0.55);
+                p.line(sp.x - r, y, sp.x + r, y, 0.7 * s, 0xFFFFFF, tw);
+                p.line(sp.x, y - r, sp.x, y + r, 0.7 * s, 0xFFFFFF, tw);
+            }
+        }
+    }
+
+    fn draw_deco(&self, p: &Painter) {
+        let ds = self.ds();
+        let base = self.deco_sz.1 as f32 - 3.5 * ds;
+        if self.st.tree {
+            p.frame(ds, self.tree_x * ds, base + 1.0 * ds);
+            self.draw_tree(p);
+        }
+        if self.st.fireplace {
+            p.frame(ds, self.fire_x * ds, base);
+            self.draw_fireplace(p, ds, self.fire_x * ds, base);
+        }
+    }
+
+    /// Ampul parlakligi 0..1 (secili isik desenine gore). n: dizideki ampul sayisi.
+    fn bulb_level(&self, i: usize, n: usize, seed: f32) -> f32 {
+        let t = self.t;
+        let n = n.max(1);
+        match self.st.lights {
+            0 => {
+                let rate = 0.8 + 0.9 * hash(i as f32 * 1.618 + seed);
+                let a = (t * rate + i as f32 * 2.399 + seed).sin();
+                0.22 + 0.78 * (0.5 + 0.5 * a).powf(1.4)
+            }
+            1 => {
+                let p = (t * 3.0) % n as f32;
+                let mut d = (i as f32 - p).abs();
+                d = d.min(n as f32 - d);
+                (1.0 - d / 2.0).max(0.16)
+            }
+            2 => {
+                let c = t * 1.1;
+                let on = (i as i64 + c.floor() as i64) % 2 == 0;
+                let f = (c.fract() / 0.15).min(1.0);
+                if on {
+                    0.2 + 0.8 * f
+                } else {
+                    1.0 - 0.8 * f
+                }
+            }
+            _ => 1.0,
+        }
+    }
+
+    fn bulb(&self, p: &Painter, x: f32, y: f32, r: f32, idx: usize, level: f32) {
+        let (body, glow) = BULBS[idx % BULBS.len()];
+        if self.st.glow {
+            p.glow(x, y, r * 4.2, r * 4.2, glow, 0.85 * level);
+        }
+        p.circle(x, y, r, body, 0.35 + 0.65 * level);
+        p.circle(x - r * 0.3, y + r * 0.3, r * 0.35, 0xFFFFFF, 0.85 * level);
+    }
+
+    // Somine: yerel birimler, y yukari, (0,0) sol alt
+    fn draw_fireplace(&self, p: &Painter, k: f32, fx: f32, fy: f32) {
+        let t = self.t;
+        let glow = self.st.glow;
+        let fl = fire_level(t, 0.0);
+        // ocak tasi
+        p.rect(-4.0, 0.0, 88.0, 7.0, 0x6F625A, 1.0);
+        p.rect(-4.0, 6.0, 88.0, 7.0, 0x8B7D73, 1.0);
+        // tugla govde
+        p.rect(0.0, 7.0, 84.0, 62.0, BRICK, 1.0);
+        let mut row = 0;
+        let mut y = 14.0;
+        while y < 62.0 {
+            p.line(0.0, y, 84.0, y, 0.9, MORTAR, 1.0);
+            let off = if row % 2 == 0 { 0.0 } else { 7.0 };
+            let mut x = off;
+            while x < 84.0 {
+                p.line(x, y, x, (y + 7.0).min(62.0), 0.9, MORTAR, 1.0);
+                x += 14.0;
+            }
+            y += 7.0;
+            row += 1;
+        }
+        // atesin tuglalara vuran sicak isigi
+        if glow {
+            p.glow(42.0, 24.0, 52.0, 40.0, G_WARM, 0.30 + 0.12 * fl);
+        }
+        // ocak agzi (kemer)
+        p.path(0x3A2018, 1.0, |k| {
+            k.begin(14.0, 7.0);
+            k.to(14.0, 38.0);
+            k.bez(14.0, 52.0, 70.0, 52.0, 70.0, 38.0);
+            k.to(70.0, 7.0);
+            k.end();
+        });
+        p.path(0x1C120E, 1.0, |k| {
+            k.begin(17.0, 7.0);
+            k.to(17.0, 37.0);
+            k.bez(17.0, 48.5, 67.0, 48.5, 67.0, 37.0);
+            k.to(67.0, 7.0);
+            k.end();
+        });
+        if glow {
+            p.glow(42.0, 18.0, 30.0, 24.0, G_FIRE, 0.55 + 0.25 * fl);
+        }
+        // kutukler
+        p.frame_rot(k, fx, fy, -7.0, 42.0, 11.0);
+        p.rrect(-18.0, -3.5, 18.0, 3.5, 3.0, 0x6B4226, 1.0);
+        p.circle(17.0, 0.0, 3.2, 0xB07E4C, 1.0);
+        p.frame_rot(k, fx, fy, 9.0, 42.0, 12.5);
+        p.rrect(-17.0, -3.2, 17.0, 3.2, 3.0, 0x7A4A2A, 1.0);
+        p.circle(-16.0, 0.0, 3.0, 0xB98A57, 1.0);
+        p.frame(k, fx, fy);
+
+        // alevler
+        let flames: [(f32, f32, f32, f32); 5] = [
+            (-11.0, 12.0, 19.0, 0.0),
+            (10.0, 12.0, 21.0, 1.7),
+            (0.0, 16.0, 30.0, 3.1),
+            (-4.0, 8.0, 16.0, 4.4),
+            (6.0, 7.0, 15.0, 5.3),
+        ];
+        let layers: [(f32, u32); 4] = [(1.0, 0xD23E1E), (0.7, 0xF27A22), (0.45, 0xFFC447), (0.22, 0xFFF1BE)];
+        for (li, (scale, col)) in layers.iter().enumerate() {
+            for (fi, &(dx, w, h, ph)) in flames.iter().enumerate() {
+                if li == 3 && fi != 2 {
+                    continue;
+                }
+                let hh = h * (0.82 + 0.12 * (t * 7.3 + ph).sin() + 0.06 * (t * 13.1 + ph * 2.1).sin()) * scale;
+                let ww = w * (0.55 + 0.45 * scale);
+                let sway = w * 0.35 * (t * 3.1 + ph).sin() + w * 0.15 * (t * 8.7 + ph).sin();
+                flame(p, 42.0 + dx, 13.0, ww, hh, sway * scale.sqrt(), *col);
+            }
+        }
+        for e in &self.embers {
+            let a = (e.life / e.max).min(1.0);
+            if glow {
+                p.glow(e.x, e.y, e.r * 3.5, e.r * 3.5, G_WARM, a * 0.7);
+            }
+            p.circle(e.x, e.y, e.r, e.c, a);
+        }
+        // ocak tasina vuran isik
+        if glow {
+            p.glow(42.0, 4.5, 50.0, 8.0, G_WARM, 0.35 + 0.15 * fl);
+        }
+
+        // raf
+        p.rect(-6.0, 62.0, 90.0, 70.0, WOOD, 1.0);
+        p.rect(-6.0, 69.0, 90.0, 70.0, 0x7A4A32, 1.0);
+        // mumlar
+        for (i, mx) in [10.0f32, 74.0].iter().enumerate() {
+            p.rect(mx - 1.8, 70.0, mx + 1.8, 79.0, 0xF3E6C8, 1.0);
+            let f = 1.0 + 0.15 * (t * 9.0 + i as f32 * 2.0).sin();
+            if glow {
+                p.glow(*mx, 82.0, 9.0, 9.0, G_WARM, 0.55 * f);
+            }
+            flame(p, *mx, 79.5, 2.6, 5.5 * f, 0.6 * (t * 4.0 + i as f32).sin(), 0xF59A2C);
+            flame(p, *mx, 79.8, 1.4, 3.0 * f, 0.3 * (t * 4.0 + i as f32).sin(), 0xFFE08A);
+        }
+        // rafin ustundeki kar
+        p.path(SNOW, 1.0, |k| {
+            k.begin(-7.0, 70.0);
+            k.bez(-6.0, 74.0, 4.0, 74.5, 8.0, 72.5);
+            k.bez(14.0, 75.0, 24.0, 74.0, 30.0, 72.0);
+            k.bez(40.0, 75.5, 52.0, 74.0, 58.0, 72.5);
+            k.bez(66.0, 75.0, 82.0, 74.5, 91.0, 70.0);
+            k.end();
+        });
+        // girlanda ve yanip sonen ampuller
+        let gp = |x: f32| 65.5 - 2.6 * ((x + 6.0) / 96.0 * PI * 3.0).sin().abs();
+        let mut x = -5.0;
+        while x < 89.0 {
+            let x2 = x + 4.0;
+            p.line(x, gp(x), x2, gp(x2), 3.4, GREEN_DARK, 1.0);
+            p.line(x, gp(x) + 0.8, x2, gp(x2) + 0.8, 1.2, 0x3D7A4E, 0.9);
+            x = x2;
+        }
+        let nb = 10;
+        for i in 0..nb {
+            let bx = -2.0 + i as f32 * 9.6;
+            let lv = self.bulb_level(i, nb, 0.0);
+            p.rect(bx - 0.8, gp(bx) - 0.6, bx + 0.8, gp(bx) - 1.6, 0x3A3A40, 1.0);
+            self.bulb(p, bx, gp(bx) - 3.2, 2.2, i, lv);
+        }
+        // coraplar
+        for (i, sx) in [3.0f32, 74.0].iter().enumerate() {
+            let col = if i == 0 { RED } else { 0x2F7D4A };
+            p.rect(*sx, 47.0, sx + 7.0, 61.0, col, 1.0);
+            p.ellipse(sx + 5.0, 47.5, 5.5, 3.6, col, 1.0);
+            p.rect(sx - 0.6, 56.5, sx + 7.6, 61.5, 0xF5F1EA, 1.0);
+        }
+    }
+
+    // Agac: yerel birimler, y yukari, (0,0) sol alt
+    fn draw_tree(&self, p: &Painter) {
+        let t = self.t;
+        let glow = self.st.glow;
+        p.rect(19.0, 0.0, 25.0, 8.0, 0x6B4226, 1.0);
+        let tiers: [(f32, f32, f32); 3] = [(6.0, 44.0, 30.0), (22.0, 34.0, 45.0), (37.0, 24.0, 59.0)];
+        for &(by, w, top) in &tiers {
+            p.path(GREEN, 1.0, |k| {
+                k.begin(22.0 - w / 2.0, by);
+                k.quad(22.0, by - 3.0, 22.0 + w / 2.0, by);
+                k.to(22.0, top);
+                k.end();
+            });
+            p.path(GREEN_DARK, 1.0, |k| {
+                k.begin(22.0, by - 2.2);
+                k.quad(22.0 + w / 4.0, by - 2.4, 22.0 + w / 2.0, by);
+                k.to(22.0, top);
+                k.end();
+            });
+            p.path(SNOW, 0.95, |k| {
+                let l = 22.0 - w / 2.0;
+                let r = 22.0 + w / 2.0;
+                k.begin(l + 1.0, by + 0.5);
+                k.quad(l + w * 0.25, by + 3.6, 22.0, by + 1.6);
+                k.quad(r - w * 0.25, by + 3.6, r - 1.0, by + 0.5);
+                k.quad(22.0, by - 2.4, l + 1.0, by + 0.5);
+                k.end();
+            });
+        }
+        // sus toplari
+        let orn: [(f32, f32, u32); 6] = [
+            (11.0, 12.0, 0xC8323A),
+            (31.0, 13.0, GOLD),
+            (15.0, 28.0, 0x3F7FC0),
+            (29.0, 31.0, 0xC8323A),
+            (22.0, 40.5, GOLD),
+            (18.0, 51.0, 0xC8323A),
+        ];
+        for &(x, y, c) in &orn {
+            p.circle(x, y, 2.3, c, 1.0);
+            p.circle(x - 0.7, y + 0.7, 0.7, 0xFFFFFF, 0.8);
+        }
+        // isik dizisi (peri isiklari)
+        let lights: [(f32, f32); 17] = [
+            (6.0, 10.0), (12.0, 9.0), (18.0, 10.0), (26.0, 9.5), (33.0, 10.0), (39.0, 9.0),
+            (15.0, 19.0), (22.0, 18.0), (29.0, 19.0),
+            (11.0, 26.0), (17.0, 25.0), (25.0, 26.0), (32.0, 25.0),
+            (19.0, 34.0), (25.0, 33.5),
+            (17.0, 43.0), (27.0, 44.0),
+        ];
+        let n = lights.len();
+        for (i, &(x, y)) in lights.iter().enumerate() {
+            let lv = self.bulb_level(i, n, 3.7);
+            let idx = [1usize, 0, 2, 3][i % 4];
+            self.bulb(p, x, y, 1.35, idx, lv);
+        }
+        // yildiz: parlama + donen isinlar
+        let (cx, cy) = (22.0, 62.5);
+        let tw = 0.75 + 0.25 * (t * 2.2).sin();
+        if glow {
+            p.glow(cx, cy, 16.0 * tw, 16.0 * tw, G_GOLD, 0.85);
+            let a0 = t * 0.6;
+            for i in 0..4 {
+                let a = a0 + i as f32 * PI / 2.0;
+                let len = 9.0 + 3.0 * (t * 3.0 + i as f32).sin();
+                p.line(cx, cy, cx + a.cos() * len, cy + a.sin() * len, 0.6, 0xFFF3C4, 0.55 * tw);
+            }
+        }
+        p.path(GOLD, 1.0, |k| {
+            let (ro, ri) = (5.4, 2.3);
+            for i in 0..10 {
+                let a = PI / 2.0 + i as f32 * PI / 5.0;
+                let r = if i % 2 == 0 { ro } else { ri };
+                let (x, y) = (cx + a.cos() * r, cy + a.sin() * r);
+                if i == 0 {
+                    k.begin(x, y);
+                } else {
+                    k.to(x, y);
+                }
+            }
+            k.end();
+        });
+        p.circle(cx, cy, 1.4, 0xFFF6D8, 0.9 * tw);
+    }
+
+    // Kardan adam: yerel birimler, y yukari, x=0 orta
+    fn draw_snowman(&self, p: &Painter) {
+        let t = self.t;
+        let wave = if self.wave >= 0.0 { (self.wave * 9.0).sin() * 14.0 * (self.wave * PI / 2.2).sin() } else { 0.0 };
+        p.line(-9.0, 38.0, -22.0, 46.0, 1.7, 0x6B4A2E, 1.0);
+        p.line(-18.0, 43.5, -21.0, 49.0, 1.3, 0x6B4A2E, 1.0);
+        let a = (24.0 + wave) * PI / 180.0;
+        let (ex, ey) = (9.0 + a.cos() * 15.0, 38.0 + a.sin() * 15.0);
+        p.line(9.0, 38.0, ex, ey, 1.7, 0x6B4A2E, 1.0);
+        p.line(ex - a.cos() * 4.0, ey - a.sin() * 4.0, ex - a.cos() * 4.0 + 2.5, ey - a.sin() * 4.0 + 4.5, 1.3, 0x6B4A2E, 1.0);
+        for &(y, r) in &[(14.0f32, 15.0f32), (37.0, 11.0), (54.0, 8.2)] {
+            p.circle(1.2, y - 1.2, r, 0xD5E0EE, 1.0);
+            p.circle(-0.4, y + 0.4, r - 0.6, 0xF8FBFF, 1.0);
+        }
+        for y in [33.0f32, 38.0, 43.0] {
+            p.circle(0.0, y, 1.2, COAL, 1.0);
+        }
+        let sw = (t * 1.8).sin() * 2.0;
+        p.rrect(-9.0, 45.0, 9.0, 49.5, 2.0, RED, 1.0);
+        p.path(RED, 1.0, |k| {
+            k.begin(4.0, 47.0);
+            k.to(8.0, 47.5);
+            k.to(9.5 + sw, 36.5);
+            k.to(5.5 + sw, 36.0);
+            k.end();
+        });
+        p.line(-8.0, 46.3, 8.0, 46.3, 0.7, 0xF5F1EA, 0.9);
+        p.line(-8.0, 48.2, 8.0, 48.2, 0.7, 0xF5F1EA, 0.9);
+        let eye_ry = if self.blink > 0.0 { 0.25 } else { 1.25 };
+        p.ellipse(-2.8, 56.5, 1.15, eye_ry, COAL, 1.0);
+        p.ellipse(2.8, 56.5, 1.15, eye_ry, COAL, 1.0);
+        p.path(0xEE8A2A, 1.0, |k| {
+            k.begin(0.0, 54.6);
+            k.to(9.0, 53.4);
+            k.to(0.0, 52.2);
+            k.end();
+        });
+        for i in 0..5 {
+            let a = PI * (1.15 + i as f32 * 0.175);
+            p.circle(a.cos() * 4.0, 52.5 + a.sin() * 3.0, 0.55, COAL, 1.0);
+        }
+        p.rect(-9.5, 60.5, 9.5, 62.6, 0x2B2B33, 1.0);
+        p.rect(-6.0, 62.5, 6.0, 73.0, 0x2B2B33, 1.0);
+        p.rect(-6.0, 63.0, 6.0, 65.6, RED, 1.0);
+        p.path(SNOW, 0.95, |k| {
+            k.begin(-6.3, 73.0);
+            k.quad(0.0, 75.5, 6.3, 73.0);
+            k.end();
+        });
+    }
+
+    // Noel Baba: yerel birimler, y asagi, yuzu saga donuk
+    fn draw_santa(&self, p: &Painter) {
+        let t = self.t;
+        let deer = [34.0f32, 56.0, 78.0];
+        p.line(8.0, -11.0, 34.0, -6.0, 0.8, 0xC9A44C, 1.0);
+        p.line(34.0, -6.0, 78.0, -6.0, 0.8, 0xC9A44C, 1.0);
+        for (i, &dx) in deer.iter().enumerate() {
+            let lg = (t * 9.0 + i as f32 * 0.9).sin() * 4.0;
+            let col = 0x8B5A3C;
+            p.line(dx + 5.0, -3.0, dx + 5.0 + lg, 5.0, 1.4, 0x6E4630, 1.0);
+            p.line(dx + 3.0, -3.0, dx + 3.0 - lg, 5.0, 1.4, 0x6E4630, 1.0);
+            p.line(dx - 5.0, -3.0, dx - 5.0 - lg, 5.0, 1.4, 0x6E4630, 1.0);
+            p.line(dx - 3.0, -3.0, dx - 3.0 + lg, 5.0, 1.4, 0x6E4630, 1.0);
+            p.ellipse(dx, -6.0, 9.0, 4.5, col, 1.0);
+            p.ellipse(dx - 9.0, -7.5, 1.8, 1.4, 0xF2EEE6, 1.0);
+            p.line(dx + 6.0, -8.0, dx + 10.0, -13.5, 3.0, col, 1.0);
+            p.ellipse(dx + 12.0, -15.0, 4.0, 2.6, col, 1.0);
+            p.line(dx + 11.0, -17.0, dx + 9.0, -23.0, 0.9, 0x6B4A2E, 1.0);
+            p.line(dx + 10.0, -20.0, dx + 7.0, -21.0, 0.9, 0x6B4A2E, 1.0);
+            p.line(dx + 12.5, -17.0, dx + 14.0, -23.0, 0.9, 0x6B4A2E, 1.0);
+            p.line(dx + 13.4, -20.5, dx + 16.0, -21.5, 0.9, 0x6B4A2E, 1.0);
+            p.circle(dx + 13.0, -15.8, 0.6, COAL, 1.0);
+            if i == 2 {
+                if self.st.glow {
+                    p.glow(dx + 16.2, -15.0, 5.0, 5.0, G_RED, 0.6 + 0.3 * (t * 5.0).sin());
+                }
+                p.circle(dx + 16.2, -15.0, 1.5, 0xE23B2E, 1.0);
+            }
+        }
+        p.ellipse(-14.0, -9.0, 8.0, 9.0, 0x8B5E34, 1.0);
+        p.line(-14.0, -17.0, -12.0, -19.0, 1.2, 0x6B4A2E, 1.0);
+        p.ellipse(-4.0, -9.0, 7.0, 8.0, RED, 1.0);
+        p.line(-1.0, -10.0, 8.0, -11.0, 2.6, RED, 1.0);
+        p.circle(8.2, -11.0, 1.4, 0xF2EEE6, 1.0);
+        p.circle(-1.0, -17.5, 4.2, 0xF2C9A8, 1.0);
+        p.ellipse(0.2, -14.6, 4.4, 3.8, 0xF7F4EF, 1.0);
+        p.path(RED, 1.0, |k| {
+            k.begin(-5.2, -19.6);
+            k.to(3.0, -20.5);
+            k.quad(-3.0, -27.0, -9.5, -26.0);
+            k.end();
+        });
+        p.rect(-5.6, -21.2, 3.6, -19.0, 0xF7F4EF, 1.0);
+        p.circle(-9.8, -26.2, 1.8, 0xF7F4EF, 1.0);
+        p.path(DEEP_RED, 1.0, |k| {
+            k.begin(-22.0, -8.0);
+            k.to(10.0, -8.0);
+            k.bez(18.0, -8.0, 20.0, -2.0, 14.0, 2.0);
+            k.to(-18.0, 2.0);
+            k.bez(-22.0, 2.0, -24.0, -4.0, -22.0, -8.0);
+            k.end();
+        });
+        p.line(-22.0, -7.6, 10.0, -7.6, 1.4, GOLD, 1.0);
+        p.line(-12.0, 2.0, -12.0, 6.0, 1.2, 0x6B4A2E, 1.0);
+        p.line(6.0, 2.0, 6.0, 6.0, 1.2, 0x6B4A2E, 1.0);
+        p.line(-21.0, 6.0, 15.0, 6.0, 1.4, 0x6B4A2E, 1.0);
+        p.line(15.0, 6.0, 20.0, 4.5, 1.4, 0x6B4A2E, 1.0);
+        p.line(20.0, 4.5, 21.5, 2.0, 1.4, 0x6B4A2E, 1.0);
+    }
+
+    // ---------- Klavye ve isik cubugu ----------
+    /// Her isik icin renk. Sahneyle ayni zamanlama: alev titremesi, ampul deseni, Noel Baba gecisi.
+    pub fn kb_colors(&self, lamps: &[Lamp], out: &mut Vec<[u8; 3]>) {
+        out.clear();
+        let t = self.t;
+        let mode = self.st.kb;
+        let bright = [0.35, 0.65, 1.0][self.st.kb_bright as usize];
+        let santa = self.santa_t();
+        let nb = 10;
+        for (li, l) in lamps.iter().enumerate() {
+            let fire = |ph: f32| -> [f32; 3] {
+                let i = fire_level(t, ph);
+                let spark = {
+                    let k = (t * 6.0).floor() + li as f32 * 17.0;
+                    if hash(k) < 0.05 { 1.0 - (t * 6.0).fract() } else { 0.0 }
+                };
+                let g = 18.0 + 100.0 * i + 90.0 * spark;
+                [255.0 * i.max(spark), g * i.max(0.5), 10.0 * spark]
+            };
+            let ember = || -> [f32; 3] {
+                let e = (0.5 + 0.3 * (t * 2.1 + l.t * 6.0).sin() + 0.15 * (t * 5.3 + l.t * 2.0).sin()).clamp(0.15, 1.0);
+                [255.0 * e, (30.0 + 70.0 * e) * e, 0.0]
+            };
+            let lights = |count: usize| -> [f32; 3] {
+                let idx = ((l.t * (count - 1) as f32).round() as usize).min(count - 1);
+                let lv = self.bulb_level(idx, count, 0.0);
+                let c = [[255.0, 30.0, 20.0], [255.0, 170.0, 30.0], [40.0, 230.0, 60.0], [60.0, 140.0, 255.0]][idx % 4];
+                [c[0] * lv, c[1] * lv, c[2] * lv]
+            };
+            let snow = || -> [f32; 3] {
+                let b = 0.55 + 0.25 * (t * 0.8 + l.t * 3.0).sin();
+                let sp = (t * 1.7 + li as f32 * 2.39).sin().max(0.0).powi(24);
+                [120.0 * b + 135.0 * sp, 170.0 * b + 85.0 * sp, 255.0 * b.max(sp)]
+            };
+            let mut c = match mode {
+                2 => {
+                    if l.key { fire(l.t * 5.0) } else { ember() }
+                }
+                3 => {
+                    if l.key { lights(4) } else { lights(nb) }
+                }
+                4 => snow(),
+                _ => {
+                    if l.key { fire(l.t * 5.0) } else { lights(nb) }
+                }
+            };
+            // Noel Baba ekrandan gecerken altin bir isik klavyede de gecer
+            if let Some(sx) = santa {
+                let g = (-((l.t - sx) / 0.13).powi(2)).exp();
+                c = [c[0] + (255.0 - c[0]) * g, c[1] + (200.0 - c[1]) * g, c[2] + (80.0 - c[2]) * g];
+            }
+            out.push([
+                (c[0] * bright).clamp(0.0, 255.0) as u8,
+                (c[1] * bright).clamp(0.0, 255.0) as u8,
+                (c[2] * bright).clamp(0.0, 255.0) as u8,
+            ]);
+        }
+    }
+}
+
+// pencere kari: kenarlara dogru yuvarlanir
+fn edge_factor(i: usize, n: usize) -> f32 {
+    let e = i.min(n.saturating_sub(1).saturating_sub(i)) as f32;
+    (e / 4.0).min(1.0).max(0.15)
+}
+
+fn taper(h: &mut [f32], cap_max: f32) {
+    let n = h.len();
+    for i in 0..n {
+        h[i] = h[i].min(cap_max * edge_factor(i, n));
+    }
+}
+
+/// Damla seklinde alev; (cx, by) taban ortasi, y yukari.
+fn flame(p: &Painter, cx: f32, by: f32, w: f32, h: f32, sway: f32, col: u32) {
+    p.path(col, 0.95, |k| {
+        let tipx = cx + sway;
+        let tipy = by + h;
+        k.begin(cx - w / 2.0, by);
+        k.bez(cx - w / 2.0, by + h * 0.45, tipx - w * 0.1, by + h * 0.8, tipx, tipy);
+        k.bez(tipx + w * 0.1, by + h * 0.8, cx + w / 2.0, by + h * 0.45, cx + w / 2.0, by);
+        k.bez(cx + w / 2.0, by - w * 0.35, cx - w / 2.0, by - w * 0.35, cx - w / 2.0, by);
+        k.end();
+    });
+}
+

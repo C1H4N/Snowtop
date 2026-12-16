@@ -1,0 +1,18 @@
+# Build output
+/target/
+
+# Local binary copies (releases are built by CI)
+*.exe
+*.pdb
+
+# Local runtime data (normally lives in %LOCALAPPDATA%\Snowtop)
+*.dat
+status.txt
+durum.txt
+
+# Editor / OS clutter
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini

@@ -207,10 +207,16 @@ unsafe fn build_layers(hinst: HINSTANCE, geos: &[Geo], st: settings::Settings, s
         let Ok(scene) = scene::Scene::new(&comp, g.w as f32, g.h as f32, g.s, g.x, g.y, st, seed, g.primary) else {
             continue;
         };
+        set_capture(hwnd, st.hide_capture);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         out.push(Layer { scene, comp, win, geo: *g, shown: true });
     }
     out
+}
+
+/// Keeps the overlay out of screenshots, recordings and screen sharing (Windows 10 2004+).
+unsafe fn set_capture(hwnd: HWND, hide: bool) {
+    let _ = SetWindowDisplayAffinity(hwnd, if hide { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
 }
 
 /// Displays were added or removed, or "all displays" changed: start over, keeping the snow.
@@ -349,6 +355,10 @@ unsafe fn show_menu(hwnd: HWND) {
     radio(perf, 710, s.battery, &t.battery);
     sub(m, t.performance, perf);
 
+    let vis = CreatePopupMenu().unwrap_or_default();
+    item(vis, 750, t.hide_capture, s.hide_capture);
+    sub(m, t.visibility, vis);
+
     sep(m);
     if DISPLAYS.with(|c| c.get()) > 1 {
         item(m, 802, t.all_displays, s.all_displays);
@@ -404,6 +414,7 @@ fn on_cmd(id: u32) {
         610..=612 => s.kb_bright = id - 610,
         700..=702 => s.fps = id - 700,
         710..=712 => s.battery = id - 710,
+        750 => s.hide_capture = !s.hide_capture,
         800 => s.paused = !s.paused,
         801 => settings::set_autostart(!settings::autostart()),
         802 => s.all_displays = !s.all_displays,
@@ -856,6 +867,11 @@ fn main() {
                 } else {
                     for l in layers.iter_mut() {
                         l.scene.apply(&l.comp, cur);
+                    }
+                }
+                if cur.hide_capture != applied.hide_capture {
+                    for l in &layers {
+                        set_capture(l.win.0, cur.hide_capture);
                     }
                 }
                 if cur.kb == 0 {

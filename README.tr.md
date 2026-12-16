@@ -62,6 +62,7 @@ Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırm
 | Noel Baba | kapalı / seyrek / normal / sık, şimdi çağır |
 | Klavye ve RGB ışıklar | kapalı / sahneyle uyumlu / şömine ateşi / Noel ışıkları / kar, parlaklık (cihaz yoksa gri) |
 | Performans | 20 / 30 / 60 kare/sn, pilde: normal / tasarruf / durdur |
+| Görünürlük | ekran görüntüsünde ve paylaşımda gizle |
 | | Tüm ekranlarda kar (birden çok ekran varsa), Duraklat, Windows açılışında başlat, Kapat |
 
 Menü, Windows'un görüntü diline göre Türkçe ya da İngilizce açılır.
@@ -142,7 +143,6 @@ cargo build --release
 - Seçilen uygulamalarda ya da ekranlarda kar göstermemek.
 - Karı duraklatmak ya da temizlemek için klavye kısayolu.
 - Aralıkta kendiliğinden başlayıp yılbaşından sonra durmak.
-- Snowtop'u ekran görüntülerinde ve ekran paylaşımında gizlemek.
 
 Ayrıca: daha fazla menü dili ve test edilmiş ışıklı cihaz.
 

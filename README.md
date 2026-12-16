@@ -67,6 +67,7 @@ Click the snowflake in the notification area. Running `Snowtop.exe` again also o
 | Santa | off / rarely / sometimes / often, call Santa now |
 | Keyboard & RGB lighting | off / match the scene / fireplace / Christmas lights / snow, brightness (greyed out when no device is found) |
 | Performance | 20 / 30 / 60 fps, on battery: normal / power saving / pause |
+| Visibility | hide in screenshots and screen sharing |
 | | Snow on all displays (with more than one display), Pause, Start with Windows, Quit |
 
 The menu follows your Windows display language (English and Turkish so far; [add yours](CONTRIBUTING.md#translations)).
@@ -155,7 +156,6 @@ The code is about 4,500 lines of Rust on top of [windows-rs](https://github.com/
 - Keep snow off chosen apps or displays.
 - A keyboard shortcut to pause or clear the snow.
 - Start automatically in December and stop after New Year.
-- Keep Snowtop out of screenshots and screen sharing.
 
 Also: more menu languages and more tested lighting devices. Ideas and bug reports are welcome in [Issues](https://github.com/C1H4N/Snowtop/issues).
 

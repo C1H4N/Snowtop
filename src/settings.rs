@@ -50,6 +50,8 @@ pub struct Settings {
     pub all_displays: bool,
     /// how fast snow piles up: 0 slow, 1 normal, 2 fast, 3 very fast
     pub pile_speed: u32,
+    /// keep the overlay out of screenshots, recordings and screen sharing
+    pub hide_capture: bool,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -77,9 +79,10 @@ pub const DEFAULT: Settings = Settings {
     paused: false,
     all_displays: true,
     pile_speed: 1,
+    hide_capture: false,
 };
 
-const N: usize = 24;
+const N: usize = 25;
 const NAMES: [&str; N] = [
     "Density",
     "FlakeSize",
@@ -105,9 +108,10 @@ const NAMES: [&str; N] = [
     "Paused",
     "AllDisplays",
     "PileSpeed",
+    "HideFromCapture",
 ];
-/// Value names of the earlier private build, same order (the last two settings are new).
-const OLD_NAMES: [&str; N - 2] = [
+/// Value names of the earlier private build, same order (the settings after these are new).
+const OLD_NAMES: [&str; 22] = [
     "Yogunluk",
     "Boyut",
     "Ruzgar",
@@ -162,6 +166,7 @@ impl Settings {
             b(self.paused),
             b(self.all_displays),
             self.pile_speed,
+            b(self.hide_capture),
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -190,6 +195,7 @@ impl Settings {
             paused: a[21] != 0,
             all_displays: a[22] != 0,
             pile_speed: a[23].min(3),
+            hide_capture: a[24] != 0,
         }
     }
 }

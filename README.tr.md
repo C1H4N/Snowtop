@@ -74,6 +74,7 @@ Menü, Windows'un görüntü diline göre Türkçe ya da İngilizce açılır.
 | --- | --- |
 | `Snowtop.exe --autostart` | başlat ve Windows açılışında başlatmayı aç |
 | `Snowtop.exe --uninstall` | açılışta başlatma kaydını sil ve çık |
+| `Snowtop.exe --santa` | Noel Baba hemen geçsin (Snowtop çalışmıyorsa başlatır) |
 | `Snowtop.exe --lamp-info` | ışıklı cihazların hakkında bir rapor yaz ve aç |
 
 ## Klavye ve RGB ışıklar

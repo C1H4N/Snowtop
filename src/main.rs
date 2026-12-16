@@ -34,6 +34,8 @@ const WM_TRAY: u32 = WM_APP + 1;
 /// Sent by a second Snowtop.exe: the running one opens its menu.
 const WM_OPEN_MENU: u32 = WM_APP + 2;
 const OPEN_MENU_TIMER: usize = 1;
+/// Sent by `Snowtop.exe --santa`: Santa flies by now.
+const WM_SUMMON_SANTA: u32 = WM_APP + 3;
 const WM_WTSSESSION_CHANGE_C: u32 = 0x02B1;
 const WTS_LOCK: usize = 7;
 const WTS_UNLOCK: usize = 8;
@@ -434,6 +436,10 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 show_menu(hwnd);
                 LRESULT(0)
             }
+            WM_SUMMON_SANTA => {
+                set_flags(|f| f.summon = true);
+                LRESULT(0)
+            }
             WM_WTSSESSION_CHANGE_C => {
                 match wp.0 {
                     WTS_LOCK => set_flags(|f| f.locked = true),
@@ -640,13 +646,14 @@ fn lamp_info() {
     }
 }
 
-/// Snowtop is already running: open its menu instead of starting a second copy.
-unsafe fn open_running_menu() {
+/// Snowtop is already running: hand it the request (open the menu, or call Santa)
+/// instead of starting a second copy.
+unsafe fn tell_running(msg: u32) {
     if let Ok(h) = FindWindowW(CTL_CLASS, PCWSTR::null()) {
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, Some(&mut pid));
         let _ = AllowSetForegroundWindow(pid);
-        let _ = PostMessageW(Some(h), WM_OPEN_MENU, WPARAM(0), LPARAM(0));
+        let _ = PostMessageW(Some(h), msg, WPARAM(0), LPARAM(0));
     }
 }
 
@@ -666,9 +673,13 @@ fn main() {
         }
 
         let _mutex = CreateMutexW(None, true, w!("Local\\Snowtop.SingleInstance"));
+        let santa = has(&["--santa"]);
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            open_running_menu();
+            tell_running(if santa { WM_SUMMON_SANTA } else { WM_OPEN_MENU });
             return;
+        }
+        if santa {
+            set_flags(|f| f.summon = true);
         }
         let first_run = settings::load();
         if has(&["--autostart", "--kur"]) {

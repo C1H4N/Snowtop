@@ -79,6 +79,7 @@ The menu follows your Windows display language (English and Turkish so far; [add
 | --- | --- |
 | `Snowtop.exe --autostart` | start and turn on Start with Windows |
 | `Snowtop.exe --uninstall` | remove the Start with Windows entry and exit |
+| `Snowtop.exe --santa` | Santa flies by now (starts Snowtop if it isn't running) |
 | `Snowtop.exe --lamp-info` | write a report about your lighting devices and open it |
 
 ## Keyboard and RGB lighting

@@ -363,6 +363,9 @@ pub struct Scene {
     ember_acc: f32,
     motion: f32,
     snow_changed: bool,
+    /// snow swept off the taskbar pile by the mouse; it fills up again over time
+    swept: Vec<f32>,
+    last_cursor: Option<(f32, f32)>,
 }
 
 const M: f32 = 22.0; // room for glows around the decorations (units)
@@ -466,6 +469,8 @@ impl Scene {
             ember_acc: 0.0,
             motion: 0.0,
             snow_changed: false,
+            swept: Vec::new(),
+            last_cursor: None,
         };
         sc.rebuild_all(comp);
         Ok(sc)
@@ -508,12 +513,14 @@ impl Scene {
     }
 
     /// For the status file: (flakes, windows with snow, visible snow parts, tallest window snow in px,
-    /// average fresh snow on the taskbar pile in px)
-    pub fn stats(&self) -> (usize, usize, usize, f32, f32) {
+    /// average fresh snow and average height of the taskbar pile in px)
+    pub fn stats(&self) -> (usize, usize, usize, f32, f32, f32) {
         let segs: usize = self.caps.iter().map(|c| c.ivs.len()).sum();
         let mx = self.caps.iter().flat_map(|c| c.h.iter()).fold(0.0f32, |a, &b| a.max(b));
-        let fresh = if self.dep.is_empty() { 0.0 } else { self.dep.iter().sum::<f32>() / self.dep.len() as f32 };
-        (self.flakes.len(), self.caps.len(), segs, mx, fresh)
+        let n = self.dep.len().max(1) as f32;
+        let fresh = self.dep.iter().sum::<f32>() / n;
+        let pile = (0..self.prof.len()).map(|i| self.ground_h(i)).sum::<f32>() / n;
+        (self.flakes.len(), self.caps.len(), segs, mx, fresh, pile)
     }
 
     // ---------- Setup ----------
@@ -763,6 +770,7 @@ impl Scene {
             })
             .collect();
         self.dep = vec![0.0; n];
+        self.swept = vec![0.0; n];
         self.make_gmax();
         // sparkle points
         self.sparks = (0..((self.w / s) / 34.0) as usize)
@@ -827,7 +835,8 @@ impl Scene {
     }
 
     fn ground_h(&self, i: usize) -> f32 {
-        (self.prof[i] + self.dep[i]).min(self.gmax[i])
+        let swept = self.swept.get(i).copied().unwrap_or(0.0);
+        (self.prof[i] + self.dep[i] - swept).clamp(0.0, self.gmax[i])
     }
 
     fn ground_at(&self, x: f32) -> f32 {
@@ -840,6 +849,7 @@ impl Scene {
 
     pub fn clear_snow(&mut self) {
         self.dep.iter_mut().for_each(|d| *d = 0.0);
+        self.swept.iter_mut().for_each(|d| *d = 0.0);
         for c in &mut self.caps {
             c.h.iter_mut().for_each(|h| *h = 0.6 * self.s);
             c.dirty = true;
@@ -1026,6 +1036,94 @@ impl Scene {
         }
     }
 
+    /// A quick, mostly sideways swipe of the mouse through the snow pushes it off (the "sweep"
+    /// setting). Moving down to the taskbar doesn't sweep.
+    fn sweep(&mut self, comp: &Comp, dt: f32, cx: f32, cy: f32) {
+        let Some((px, py)) = self.last_cursor.replace((cx, cy)) else { return };
+        if !self.st.sweep || dt <= 0.0 || dt >= 0.09 {
+            return;
+        }
+        let s = self.s;
+        let (dx, dy) = (cx - px, cy - py);
+        let vx = dx / dt;
+        if vx.abs() < 600.0 * s || dx.abs() < dy.abs() * 1.5 {
+            return;
+        }
+        let power = ((vx.abs() - 600.0 * s) / (1800.0 * s)).clamp(0.25, 1.0);
+        let brush = 12.0 * s;
+        let (xa, xb) = (px.min(cx), px.max(cx));
+        let y_at = |x: f32| py + (x.clamp(xa, xb) - px) / dx * dy;
+        let mut thrown: Vec<(f32, f32)> = Vec::new();
+
+        // taskbar pile
+        if self.st.ground && !self.prof.is_empty() && xb + brush >= 0.0 && xa - brush <= self.w {
+            let n = self.prof.len();
+            let i0 = ((xa - brush) / self.cw).floor().max(0.0) as usize;
+            let i1 = (((xb + brush) / self.cw).ceil().max(0.0) as usize).min(n - 1);
+            for i in i0..=i1 {
+                let x = i as f32 * self.cw;
+                let y = y_at(x);
+                let g = self.ground_h(i);
+                let top = self.h - g;
+                let depth = y + brush - top; // how far the brush reaches into the snow
+                if depth <= 0.0 || y > self.h + brush {
+                    continue;
+                }
+                let take = depth.min(g) * power;
+                if take > 0.05 * s {
+                    self.swept[i] = (self.swept[i] + take).min(self.prof[i] + self.dep[i]);
+                    if i % 3 == 0 {
+                        thrown.push((x, top));
+                    }
+                }
+            }
+        }
+
+        // tops of windows
+        let cw = self.cw;
+        for c in &mut self.caps {
+            if xb + brush < c.l || xa - brush > c.l + c.w || c.h.is_empty() {
+                continue;
+            }
+            let j0 = ((xa - brush - c.l) / cw).floor().max(0.0) as usize;
+            let j1 = (((xb + brush - c.l) / cw).ceil().max(0.0) as usize).min(c.h.len() - 1);
+            for j in j0..=j1 {
+                let lx = j as f32 * cw;
+                if !c.ivs.iter().any(|&(a, b)| lx >= a && lx <= b) {
+                    continue;
+                }
+                let y = y_at(c.l + lx);
+                let top = c.t - c.h[j];
+                let depth = y + brush - top;
+                if depth <= 0.0 || y > c.t + brush {
+                    continue;
+                }
+                let take = depth.min(c.h[j]) * power;
+                if take > 0.05 * s {
+                    c.h[j] = (c.h[j] - take).max(0.5 * s);
+                    c.dirty = true;
+                    if j % 3 == 0 {
+                        thrown.push((c.l + lx, top));
+                    }
+                }
+            }
+        }
+
+        if thrown.is_empty() {
+            return;
+        }
+        self.motion = self.motion.max(0.5);
+        let dir = vx.signum();
+        for (x, y) in thrown.into_iter().take(6) {
+            if self.clumps.len() > 80 {
+                break;
+            }
+            let fly = self.rng.range(0.25, 0.55) * vx.abs().min(2500.0 * s) * dir;
+            let up = -self.rng.range(60.0, 160.0) * s;
+            self.spawn_clump(comp, x, y - 2.0 * s, fly, up);
+        }
+    }
+
     fn spawn_clump(&mut self, comp: &Comp, x: f32, y: f32, vx: f32, vy: f32) {
         let Some(sp) = &self.clump_sp else { return };
         let Ok(vis) = comp.visual() else { return };
@@ -1204,6 +1302,7 @@ impl Scene {
         }
         let wind = (11.0 * s * (t * 0.05).sin() + 6.0 * s * (t * 0.13 + 1.0).sin() + gust) * self.wind_mul();
 
+        self.sweep(comp, dt, cx, cy);
         self.update_flakes(dt, wind, cx, cy);
         self.update_clumps(dt);
 
@@ -1215,6 +1314,15 @@ impl Scene {
             let avg = 0.5 * (self.dep[i - 1] + self.dep[i + 1]);
             self.dep[i] += (avg - self.dep[i]) * k;
             self.dep[i] = (self.dep[i] - melt).max(0.0);
+        }
+        // swept spots soften at the edges and fill up again by themselves (half-life about a minute)
+        let heal = (0.012 * dt).min(1.0);
+        for i in 0..self.swept.len() {
+            if i > 0 && i + 1 < self.swept.len() {
+                let avg = 0.5 * (self.swept[i - 1] + self.swept[i + 1]);
+                self.swept[i] += (avg - self.swept[i]) * k;
+            }
+            self.swept[i] *= 1.0 - heal;
         }
         if melt > 0.0 {
             for c in &mut self.caps {
@@ -1357,7 +1465,7 @@ impl Scene {
         let rate = self.pile_rate();
         let rad = 70.0 * s;
         let span = w + 120.0 * s;
-        let Scene { flakes, caps, prof, dep, gmax, rng, sprites, snow_changed, .. } = self;
+        let Scene { flakes, caps, prof, dep, gmax, rng, sprites, snow_changed, swept, .. } = self;
         for f in flakes.iter_mut() {
             let d = (f.b as f32 + 0.5) / 8.0;
             let mut x = f.x + (wind * (0.35 + 0.65 * d) + (t * f.fr + f.ph).sin() * f.sw) * dt;
@@ -1402,7 +1510,7 @@ impl Scene {
                 // above the taskbar
                 if !landed && ground_on && !prof.is_empty() {
                     let i = ((x / cw).round() as isize).clamp(0, prof.len() as isize - 1) as usize;
-                    let g = (prof[i] + dep[i]).min(gmax[i]);
+                    let g = (prof[i] + dep[i] - swept[i]).clamp(0.0, gmax[i]);
                     if ny >= h - g {
                         let amt = 0.5 * s * (r / (2.0 * s)) * rate;
                         for kk in -3isize..=3 {
@@ -1413,7 +1521,10 @@ impl Scene {
                             let q = q as usize;
                             let wgt = (-((kk * kk) as f32) / 4.5).exp();
                             let room = (gmax[q] - prof[q].min(gmax[q])).max(0.0);
-                            dep[q] = (dep[q] + amt * wgt).min(room);
+                            let add = amt * wgt;
+                            let fill = add.min(swept[q]); // swept spots fill up first
+                            swept[q] -= fill;
+                            dep[q] = (dep[q] + add - fill).min(room);
                         }
                         *snow_changed = true;
                         landed = true;
@@ -1452,7 +1563,7 @@ impl Scene {
         let mut landed: Vec<(f32, f32)> = Vec::new();
         let near = &self.near;
         let ground_on = self.st.ground;
-        let (prof, dep, gmax, cw) = (&self.prof, &self.dep, &self.gmax, self.cw);
+        let (prof, dep, gmax, swept, cw) = (&self.prof, &self.dep, &self.gmax, &self.swept, self.cw);
         self.clumps.retain_mut(|c| {
             c.vx *= 1.0 - (1.5 * dt).min(1.0);
             c.vy += 260.0 * s * dt;
@@ -1460,7 +1571,7 @@ impl Scene {
             c.y += c.vy * dt;
             let g = if ground_on && !prof.is_empty() {
                 let i = ((c.x / cw).round() as isize).clamp(0, prof.len() as isize - 1) as usize;
-                (prof[i] + dep[i]).min(gmax[i])
+                (prof[i] + dep[i] - swept[i]).clamp(0.0, gmax[i])
             } else {
                 0.0
             };
@@ -1485,7 +1596,9 @@ impl Scene {
                     if q >= 0 && (q as usize) < self.dep.len() {
                         let q = q as usize;
                         let room = (self.gmax[q] - self.prof[q].min(self.gmax[q])).max(0.0);
-                        self.dep[q] = (self.dep[q] + amt).min(room);
+                        let fill = amt.min(self.swept[q]);
+                        self.swept[q] -= fill;
+                        self.dep[q] = (self.dep[q] + amt - fill).min(room);
                     }
                 }
             }

@@ -6,6 +6,7 @@ First public release.
 
 - Snow that drifts in the wind and piles up above the taskbar in uneven, wind-swept drifts, at a speed you choose (slowly to very fast).
 - Snow and icicles on top of every window that isn't maximized; it follows the window and shakes off when you drag fast.
+- Sweep the snow away with a quick sideways swipe of the mouse; the gap fills up again with fresh snow.
 - A fireplace with flickering fire, embers and blinking mantel bulbs, a lit tree with a glowing star, a snowman who blinks and waves, and Santa's sleigh flying by now and then.
 - Optional keyboard and RGB lighting in sync with the scene, for any Windows Dynamic Lighting (HID LampArray) device. Off by default. Tested on an ASUS ROG Strix G16 (G615JMR).
 - Snow on every display; the decorations and Santa stay on the main one. Works with the taskbar on any edge.

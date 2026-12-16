@@ -54,6 +54,8 @@ pub struct Settings {
     pub hide_capture: bool,
     /// only show the snow from December 1 to January 6
     pub season_only: bool,
+    /// quick sideways mouse swipes push the snow off
+    pub sweep: bool,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -83,9 +85,10 @@ pub const DEFAULT: Settings = Settings {
     pile_speed: 1,
     hide_capture: false,
     season_only: false,
+    sweep: true,
 };
 
-const N: usize = 26;
+const N: usize = 27;
 const NAMES: [&str; N] = [
     "Density",
     "FlakeSize",
@@ -113,6 +116,7 @@ const NAMES: [&str; N] = [
     "PileSpeed",
     "HideFromCapture",
     "SeasonOnly",
+    "Sweep",
 ];
 /// Value names of the earlier private build, same order (the settings after these are new).
 const OLD_NAMES: [&str; 22] = [
@@ -172,6 +176,7 @@ impl Settings {
             self.pile_speed,
             b(self.hide_capture),
             b(self.season_only),
+            b(self.sweep),
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -202,6 +207,7 @@ impl Settings {
             pile_speed: a[23].min(3),
             hide_capture: a[24] != 0,
             season_only: a[25] != 0,
+            sweep: a[26] != 0,
         }
     }
 }

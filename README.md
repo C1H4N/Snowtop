@@ -26,6 +26,7 @@ the tree lights blink, and every now and then Santa's sleigh flies across the sc
 - **A warm corner.** A brick fireplace with a flickering fire and rising embers, blinking bulbs on the mantel, a lit Christmas tree with a glowing star, and a snowman who blinks and waves.
 - **Santa.** Now and then his sleigh crosses the top of the screen, leaving a trail of sparkles. Or call him from the menu.
 - **Keyboard and RGB lighting (optional).** Devices that support Windows Dynamic Lighting can flicker with the fire, twinkle with the tree lights and flash gold when Santa passes. Off by default.
+- **Sweep it away.** Swipe the mouse quickly sideways through the snow on the taskbar or on a window and it flies off; the gap fills up again with fresh snow.
 - **Stays out of your way.** Every click goes through to what's underneath. Decorations fade when your mouse is over them. Everything hides in games, full-screen videos, presentations and on the lock screen.
 
 ## Light on resources
@@ -61,7 +62,7 @@ Click the snowflake in the notification area. Running `Snowtop.exe` again also o
 | Menu | Options |
 | --- | --- |
 | Snowfall | off / light / normal / heavy / blizzard, flake size, wind |
-| Snow pile | on the taskbar, on top of windows, maximum height, how fast it piles up (slowly / normally / fast / very fast), keep the snow after closing, melt slowly, clear the snow |
+| Snow pile | on the taskbar, on top of windows, maximum height, how fast it piles up (slowly / normally / fast / very fast), sweep it away with the mouse, keep the snow after closing, melt slowly, clear the snow |
 | Decorations | fireplace, Christmas tree, snowman, fireplace left or right, size, fade under the mouse |
 | Lights | twinkle / chase / alternate / steady, glow |
 | Santa | off / rarely / sometimes / often, call Santa now |
@@ -152,7 +153,6 @@ The code is about 4,500 lines of Rust on top of [windows-rs](https://github.com/
 - **Install with one command.** List Snowtop in [winget](https://learn.microsoft.com/windows/package-manager/winget/), the package manager built into Windows 11 (`winget install Snowtop`), and in [Scoop](https://scoop.sh/), a popular installer for developers (`scoop install snowtop`).
 
 **Ideas under consideration** (popular in similar apps)
-- Sweep the snow away with the mouse.
 - Keep snow off chosen apps or displays.
 
 Also: more menu languages and more tested lighting devices. Ideas and bug reports are welcome in [Issues](https://github.com/C1H4N/Snowtop/issues).

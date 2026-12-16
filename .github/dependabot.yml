@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # windows-rs changes its API between versions; it is upgraded by hand
+    ignore:
+      - dependency-name: "windows"
+      - dependency-name: "windows-numerics"
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -1,0 +1,10 @@
+
+# <type>(<optional scope>): <summary>   (imperative, lower case, <= 72 chars)
+#
+# Types:  feat fix perf refactor docs style test build ci chore
+# Scopes: scene lighting displays settings tray i18n release
+#
+# Body (optional): what changed and why, wrapped at 72 columns.
+#
+# Footer (optional): Fixes #123
+#                    BREAKING CHANGE: <what breaks and how to migrate>

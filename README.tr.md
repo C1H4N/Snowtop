@@ -133,9 +133,18 @@ cargo build --release
 
 ## Yol haritası
 
-- [SignPath Foundation](https://signpath.org) ile kod imzalama (açık kaynak projelere ücretsiz); SmartScreen uyarısı kalkar.
-- `winget install Snowtop` ve [Scoop](https://scoop.sh) desteği.
-- Daha fazla menü dili ve test edilmiş ışıklı cihaz.
+**Daha kolay ve güvenli kurulum**
+- **SmartScreen uyarısı kalksın.** Windows, kod imzası olmayan uygulamalar için uyarı gösterir. [SignPath Foundation](https://signpath.org/) açık kaynak projelere ücretsiz kod imzalama sertifikası veriyor; sürüm iş akışı `Snowtop.exe`'yi bununla imzalayacak.
+- **Tek komutla kurulum.** Windows 11'de yerleşik paket yöneticisi [winget](https://learn.microsoft.com/windows/package-manager/winget/) (`winget install Snowtop`) ve geliştiricilerin sık kullandığı [Scoop](https://scoop.sh/) (`scoop install snowtop`) listelerine eklemek.
+
+**Düşündüğümüz fikirler** (benzer uygulamalarda sevilenler)
+- Karı fareyle süpürmek.
+- Seçilen uygulamalarda ya da ekranlarda kar göstermemek.
+- Karı duraklatmak ya da temizlemek için klavye kısayolu.
+- Aralıkta kendiliğinden başlayıp yılbaşından sonra durmak.
+- Snowtop'u ekran görüntülerinde ve ekran paylaşımında gizlemek.
+
+Ayrıca: daha fazla menü dili ve test edilmiş ışıklı cihaz.
 
 ## Lisans
 

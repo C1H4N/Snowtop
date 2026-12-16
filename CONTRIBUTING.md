@@ -72,6 +72,24 @@ Menu text lives in [`src/lang.rs`](src/lang.rs). To add a language:
 2. Add its Windows primary language id to `get()` (for example `0x07 => &DE` for German).
 3. Build and check the menu: Windows Settings → Time & language → Language, or temporarily change the `match` in `get()`.
 
+## Commit messages
+
+Snowtop follows [Conventional Commits](https://www.conventionalcommits.org/):
+
+```
+<type>(<optional scope>): <summary>
+
+<optional body: what changed and why, wrapped at 72 columns>
+```
+
+- **type:** `feat` (new feature), `fix` (bug fix), `perf`, `refactor`, `docs`, `style` (formatting only),
+  `test`, `build`, `ci`, `chore`.
+- **scope** (optional): `scene`, `lighting`, `displays`, `settings`, `tray`, `i18n`, `release`.
+- **summary:** imperative and lower case, no full stop, at most 72 characters,
+  for example `fix(displays): keep snow off full-screen windows on other displays`.
+
+`git config commit.template .gitmessage` loads a reminder into your editor.
+
 ## Pull requests
 
 - Keep them focused: one fix or feature per pull request.

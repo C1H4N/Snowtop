@@ -146,12 +146,18 @@ The code is about 4,500 lines of Rust on top of [windows-rs](https://github.com/
 
 ## Roadmap
 
-- Code signing through [SignPath Foundation](https://signpath.org) (free for open-source projects), so SmartScreen stops warning.
-- `winget install Snowtop` and a [Scoop](https://scoop.sh) manifest.
-- More menu languages.
-- More tested lighting devices.
+**Easier, safer install**
+- **No more SmartScreen warning.** Windows warns about apps that aren't code-signed. [SignPath Foundation](https://signpath.org/) gives open-source projects a free code-signing certificate; the release workflow would sign `Snowtop.exe` with it.
+- **Install with one command.** List Snowtop in [winget](https://learn.microsoft.com/windows/package-manager/winget/), the package manager built into Windows 11 (`winget install Snowtop`), and in [Scoop](https://scoop.sh/), a popular installer for developers (`scoop install snowtop`).
 
-Ideas and bug reports are welcome in [Issues](https://github.com/C1H4N/Snowtop/issues).
+**Ideas under consideration** (popular in similar apps)
+- Sweep the snow away with the mouse.
+- Keep snow off chosen apps or displays.
+- A keyboard shortcut to pause or clear the snow.
+- Start automatically in December and stop after New Year.
+- Keep Snowtop out of screenshots and screen sharing.
+
+Also: more menu languages and more tested lighting devices. Ideas and bug reports are welcome in [Issues](https://github.com/C1H4N/Snowtop/issues).
 
 ## License
 

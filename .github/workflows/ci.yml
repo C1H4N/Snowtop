@@ -27,7 +27,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Clippy
-        run: cargo clippy --release --locked
+        run: cargo clippy --release --locked -- -D warnings
 
       - name: Upload Snowtop.exe
         uses: actions/upload-artifact@v7

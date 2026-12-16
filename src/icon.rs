@@ -65,7 +65,7 @@ pub unsafe fn make_icon() -> HICON {
     };
     std::ptr::copy_nonoverlapping(px.as_ptr(), bits as *mut u32, N * N);
     ReleaseDC(None, hdc);
-    let mask_bits = vec![0u8; N * N / 8];
+    let mask_bits = [0u8; N * N / 8];
     let mask = CreateBitmap(N as i32, N as i32, 1, 1, Some(mask_bits.as_ptr() as *const _));
     let ii = ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: hbm };
     CreateIconIndirect(&ii).unwrap_or_else(|_| LoadIconW(None, IDI_APPLICATION).unwrap_or_default())

@@ -111,6 +111,7 @@ impl<'a> Painter<'a> {
             )
         }
     }
+    #[allow(clippy::too_many_arguments)]
     fn rrect(&self, l: f32, t: f32, r: f32, b: f32, rad: f32, c: u32, a: f32) {
         self.col(c, a);
         unsafe {
@@ -124,6 +125,7 @@ impl<'a> Painter<'a> {
             )
         }
     }
+    #[allow(clippy::too_many_arguments)]
     fn line(&self, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: u32, a: f32) {
         self.col(c, a);
         unsafe { self.ctx.DrawLine(v(x0, y0), v(x1, y1), self.brush, w, None) }
@@ -2088,13 +2090,13 @@ fn mask(mut st: Settings, primary: bool) -> Settings {
 // window snow rounds off towards the edges
 fn edge_factor(i: usize, n: usize) -> f32 {
     let e = i.min(n.saturating_sub(1).saturating_sub(i)) as f32;
-    (e / 4.0).min(1.0).max(0.15)
+    (e / 4.0).clamp(0.15, 1.0)
 }
 
 fn taper(h: &mut [f32], cap_max: f32) {
     let n = h.len();
-    for i in 0..n {
-        h[i] = h[i].min(cap_max * edge_factor(i, n));
+    for (i, v) in h.iter_mut().enumerate() {
+        *v = v.min(cap_max * edge_factor(i, n));
     }
 }
 

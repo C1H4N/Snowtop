@@ -1,0 +1,46 @@
+name: Lighting device report
+description: Tell us how Snowtop's keyboard / RGB lighting works with your device (working or not).
+labels: [lighting]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Snowtop drives devices that support Windows Dynamic Lighting (HID LampArray).
+        Every report helps, including "it works".
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Brand and model of the laptop, keyboard, mouse or light strip.
+      placeholder: "ASUS ROG Strix G16 (G615JMR)"
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work?
+      options:
+        - "Yes, fully"
+        - "Partly (some lamps, wrong colours or flicker)"
+        - "No, nothing happens"
+        - "The menu says no compatible device"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Which effect did you try? Is the vendor's software or Windows Dynamic Lighting also controlling the device?
+  - type: textarea
+    id: report
+    attributes:
+      label: Lighting report
+      description: Run `Snowtop.exe --lamp-info` and paste the report that opens. It contains vendor/product IDs and the lighting layout, nothing personal.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Snowtop version
+      placeholder: "1.0.0"

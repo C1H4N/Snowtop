@@ -1,5 +1,5 @@
-"""Builds assets/snowtop.ico: the same snowflake as the tray icon (src/icon.rs), drawn at
-every size Windows asks for. Standard library only.
+"""Builds assets/snowtop.ico (and assets/snowtop.png for the README): the same snowflake as
+the tray icon (src/icon.rs), drawn at every size Windows asks for. Standard library only.
 
     python tools/make_icon.py
 """
@@ -94,6 +94,8 @@ def main():
     with open(path, "wb") as f:
         f.write(out)
     print(f"wrote {os.path.normpath(path)} ({len(out)} bytes)")
+    with open(os.path.join(os.path.dirname(path), "snowtop.png"), "wb") as f:
+        f.write(images[-1])
 
 
 if __name__ == "__main__":

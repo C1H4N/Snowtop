@@ -1,0 +1,11 @@
+name: Idea or feature request
+description: Suggest something new.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: Describe the idea and why it would be nice. Snowtop tries to stay light and calm, so small, cozy ideas fit best.
+    validations:
+      required: true

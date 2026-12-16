@@ -1,11 +1,15 @@
 #![windows_subsystem = "windows"]
-//! NoelKar: gorev cubugunun ustunde biriken kar, somine, Noel Baba ve kardan adam.
-//! Tiklamalari engellemeyen, ekran kartiyla cizen, oyunda kendini durduran hafif katman.
-//! Klavye ve isik cubugu sahneyle uyumlu efektler alir (Windows Dinamik Aydinlatma / LampArray).
+//! Snowtop: a cozy Christmas overlay for the Windows desktop.
+//!
+//! Snow falls and piles up above the taskbar and on top of windows; a fireplace, a lit tree,
+//! a snowman and Santa's sleigh sit on the desktop. The overlay never takes clicks, draws on
+//! the low-power GPU and hides itself in games and full-screen apps. Optionally, keyboard and
+//! RGB lighting follows the scene (Windows Dynamic Lighting / HID LampArray).
 
 mod comp;
 mod icon;
 mod kb;
+mod lang;
 mod rng;
 mod scene;
 mod settings;
@@ -27,11 +31,20 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const WM_TRAY: u32 = WM_APP + 1;
+/// Sent by a second Snowtop.exe: the running one opens its menu.
+const WM_OPEN_MENU: u32 = WM_APP + 2;
+const OPEN_MENU_TIMER: usize = 1;
 const WM_WTSSESSION_CHANGE_C: u32 = 0x02B1;
 const WTS_LOCK: usize = 7;
 const WTS_UNLOCK: usize = 8;
 const PBT_POWERSETTINGCHANGE_C: usize = 0x8013;
+const DBT_DEVNODES_CHANGED: usize = 0x0007;
 const GUID_DISPLAY_STATE: GUID = GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
+
+const CTL_CLASS: PCWSTR = w!("SnowtopCtl");
+const LAYER_CLASS: PCWSTR = w!("SnowtopLayer");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const REPO: &str = env!("CARGO_PKG_REPOSITORY");
 
 #[derive(Default, Clone, Copy)]
 struct Flags {
@@ -41,13 +54,16 @@ struct Flags {
     summon: bool,
     geo_changed: bool,
     clear_snow: bool,
+    dev_changed: bool,
 }
 
 thread_local! {
     static FLAGS: RefCell<Flags> = RefCell::new(Flags::default());
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static HICON_TRAY: Cell<isize> = const { Cell::new(0) };
-    static KB_OK: Cell<bool> = const { Cell::new(false) };
+    static KB_FOUND: Cell<bool> = const { Cell::new(false) };
+    static DISPLAYS: Cell<usize> = const { Cell::new(1) };
+    static CTL: Cell<isize> = const { Cell::new(0) };
 }
 
 fn flags() -> Flags {
@@ -57,63 +73,182 @@ fn set_flags(f: impl FnOnce(&mut Flags)) {
     FLAGS.with(|x| f(&mut x.borrow_mut()));
 }
 
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn fill(dst: &mut [u16], s: &str) {
+    for (i, c) in s.encode_utf16().take(dst.len() - 1).enumerate() {
+        dst[i] = c;
+    }
+}
+
+// ---------- Displays ----------
+
+/// Where the overlay sits on one display (physical pixels).
+#[derive(Clone, Copy, PartialEq)]
 struct Geo {
     x: i32,
     y: i32,
     w: i32,
     h: i32,
     s: f32,
-    mon: RECT,
+    primary: bool,
 }
 
-unsafe fn geometry() -> Geo {
-    let hm = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+/// The overlay covers the display's work area, so snow piles up against the taskbar
+/// wherever it is (bottom, top or side) and never covers it.
+unsafe fn geo_of(hm: HMONITOR) -> Option<Geo> {
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-    let _ = GetMonitorInfoW(hm, &mut mi);
+    if !GetMonitorInfoW(hm, &mut mi).as_bool() {
+        return None;
+    }
     let (mut dx, mut dy) = (96u32, 96u32);
     let _ = GetDpiForMonitor(hm, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-    let m = mi.rcMonitor;
-    let wa = mi.rcWork;
-    // Katman gorev cubugunun tam ustunde biter: kar gorev cubugunun ust cizgisine birikir.
-    let mut h = wa.bottom - m.top;
-    if wa.bottom >= m.bottom {
-        h -= 1; // tam ekran sayilmamak icin
+    let (m, wa) = (mi.rcMonitor, mi.rcWork);
+    let w = wa.right - wa.left;
+    let mut h = wa.bottom - wa.top;
+    if w <= 0 || h <= 0 {
+        return None;
     }
-    Geo { x: m.left, y: m.top, w: m.right - m.left, h, s: dx as f32 / 96.0, mon: m }
+    if wa == m {
+        // no taskbar here (or it auto-hides): a topmost window covering a whole display
+        // counts as full screen, so stay one pixel short
+        h -= 1;
+    }
+    Some(Geo { x: wa.left, y: wa.top, w, h, s: dx as f32 / 96.0, primary: mi.dwFlags & MONITORINFOF_PRIMARY != 0 })
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+unsafe extern "system" fn monitor_cb(hm: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> BOOL {
+    let v = &mut *(lp.0 as *mut Vec<HMONITOR>);
+    v.push(hm);
+    BOOL(1)
+}
+
+/// The displays to cover, main display first.
+unsafe fn displays(all: bool) -> Vec<Geo> {
+    let mut hms: Vec<HMONITOR> = Vec::new();
+    let _ = EnumDisplayMonitors(None, None, Some(monitor_cb), LPARAM(&mut hms as *mut _ as isize));
+    let mut v: Vec<Geo> = hms.into_iter().filter_map(|h| geo_of(h)).collect();
+    if v.is_empty() {
+        v.extend(geo_of(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)));
+    }
+    DISPLAYS.with(|c| c.set(v.len()));
+    v.sort_by_key(|g| !g.primary);
+    for (i, g) in v.iter_mut().enumerate() {
+        g.primary = i == 0;
+    }
+    if !all {
+        v.truncate(1);
+    }
+    v
+}
+
+// ---------- Overlay windows ----------
+
+struct Win(HWND);
+impl Drop for Win {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyWindow(self.0);
+        }
+    }
+}
+
+/// One click-through overlay window per display. Fields drop in order: scene, then the
+/// composition target, then the window.
+struct Layer {
+    scene: scene::Scene,
+    comp: comp::Comp,
+    win: Win,
+    geo: Geo,
+}
+
+unsafe fn layer_window(hinst: HINSTANCE, g: &Geo) -> Option<HWND> {
+    let ex = WS_EX_NOREDIRECTIONBITMAP
+        | WS_EX_TOPMOST
+        | WS_EX_TOOLWINDOW
+        | WS_EX_TRANSPARENT
+        | WS_EX_LAYERED
+        | WS_EX_NOACTIVATE;
+    let hwnd = CreateWindowExW(ex, LAYER_CLASS, w!("Snowtop"), WS_POPUP, g.x, g.y, g.w, g.h, None, None, Some(hinst), None).ok()?;
+    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+    Some(hwnd)
+}
+
+unsafe fn build_layers(hinst: HINSTANCE, geos: &[Geo], st: settings::Settings, seed: u64) -> Vec<Layer> {
+    let mut out: Vec<Layer> = Vec::new();
+    for (i, g) in geos.iter().enumerate() {
+        let Some(hwnd) = layer_window(hinst, g) else { continue };
+        let win = Win(hwnd);
+        // all displays share one GPU device
+        let comp = match out.first() {
+            Some(l) => l.comp.sibling(hwnd),
+            None => comp::Comp::new(hwnd),
+        };
+        let Ok(comp) = comp else { continue };
+        let seed = seed.wrapping_add(i as u64 * 0x9E37_79B9);
+        let Ok(scene) = scene::Scene::new(&comp, g.w as f32, g.h as f32, g.s, g.x, g.y, st, seed, g.primary) else {
+            continue;
+        };
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        out.push(Layer { scene, comp, win, geo: *g });
+    }
+    out
+}
+
+/// Displays were added or removed, or "all displays" changed: start over, keeping the snow.
+unsafe fn rebuild(hinst: HINSTANCE, layers: &mut Vec<Layer>, st: settings::Settings, seed: u64) {
+    if st.save_snow {
+        if let Some(l) = layers.first() {
+            save_snow(&l.scene);
+        }
+    }
+    layers.clear();
+    *layers = build_layers(hinst, &displays(st.all_displays), st, seed);
+    if st.save_snow {
+        if let Some(l) = layers.first_mut() {
+            load_snow(&mut l.scene, st.melt, l.geo.s);
+        }
+    }
+}
+
+// ---------- Tray icon ----------
+
+unsafe fn tray_data(hwnd: HWND) -> NOTIFYICONDATAW {
+    NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        ..Default::default()
+    }
 }
 
 unsafe fn tray_add(hwnd: HWND) {
-    let mut nid = NOTIFYICONDATAW {
-        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-        hWnd: hwnd,
-        uID: 1,
-        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
-        uCallbackMessage: WM_TRAY,
-        hIcon: HICON(HICON_TRAY.with(|c| c.get()) as *mut _),
-        ..Default::default()
-    };
-    let tip = wide("NoelKar - ayarlar için tıkla");
-    for (i, c) in tip.iter().take(nid.szTip.len() - 1).enumerate() {
-        nid.szTip[i] = *c;
-    }
+    let mut nid = tray_data(hwnd);
+    nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+    nid.uCallbackMessage = WM_TRAY;
+    nid.hIcon = HICON(HICON_TRAY.with(|c| c.get()) as *mut _);
+    fill(&mut nid.szTip, lang::get().tip);
     let _ = Shell_NotifyIconW(NIM_ADD, &nid);
 }
 
-unsafe fn tray_remove(hwnd: HWND) {
-    let nid = NOTIFYICONDATAW {
-        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-        hWnd: hwnd,
-        uID: 1,
-        ..Default::default()
-    };
-    let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
+unsafe fn tray_balloon(hwnd: HWND, title: &str, text: &str) {
+    let mut nid = tray_data(hwnd);
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+    nid.hBalloonIcon = HICON(HICON_TRAY.with(|c| c.get()) as *mut _);
+    fill(&mut nid.szInfoTitle, title);
+    fill(&mut nid.szInfo, text);
+    let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 
-// ---------- Ayar menusu ----------
+unsafe fn tray_remove(hwnd: HWND) {
+    let _ = Shell_NotifyIconW(NIM_DELETE, &tray_data(hwnd));
+}
+
+// ---------- Settings menu ----------
+
 unsafe fn item(m: HMENU, id: u32, text: &str, checked: bool) {
     let t = wide(text);
     let f = MF_STRING | if checked { MF_CHECKED } else { MF_UNCHECKED };
@@ -138,86 +273,86 @@ unsafe fn radio(m: HMENU, base: u32, cur: u32, names: &[&str]) {
 
 unsafe fn show_menu(hwnd: HWND) {
     let s = settings::get();
+    let t = lang::get();
     let Ok(m) = CreatePopupMenu() else { return };
 
     let snow = CreatePopupMenu().unwrap_or_default();
-    radio(snow, 100, s.density, &["Kapalı", "Az", "Normal", "Yoğun", "Tipi"]);
+    radio(snow, 100, s.density, &t.density);
     sep(snow);
-    radio(snow, 110, s.flake_size, &["Küçük taneler", "Normal taneler", "Büyük taneler"]);
+    radio(snow, 110, s.flake_size, &t.flakes);
     sep(snow);
-    radio(snow, 120, s.wind, &["Sakin hava", "Hafif rüzgâr", "Rüzgârlı"]);
-    sub(m, "Kar yağışı", snow);
+    radio(snow, 120, s.wind, &t.wind);
+    sub(m, t.snowfall, snow);
 
     let pile = CreatePopupMenu().unwrap_or_default();
-    item(pile, 200, "Görev çubuğunun üstünde", s.ground);
-    item(pile, 201, "Pencerelerin üstünde", s.caps);
+    item(pile, 200, t.pile_taskbar, s.ground);
+    item(pile, 201, t.pile_windows, s.caps);
     sep(pile);
-    radio(pile, 210, s.pile_max, &["En yüksek: Alçak", "En yüksek: Orta", "En yüksek: Yüksek", "En yüksek: Çok yüksek"]);
+    radio(pile, 210, s.pile_max, &t.pile_max);
     sep(pile);
-    item(pile, 220, "Kapatınca biriken karı sakla", s.save_snow);
-    item(pile, 221, "Yavaşça erisin", s.melt);
+    item(pile, 220, t.keep_snow, s.save_snow);
+    item(pile, 221, t.melt, s.melt);
     sep(pile);
-    item(pile, 230, "Biriken karı temizle", false);
-    sub(m, "Kar birikintisi", pile);
+    item(pile, 230, t.clear_snow, false);
+    sub(m, t.pile, pile);
 
     let deco = CreatePopupMenu().unwrap_or_default();
-    item(deco, 300, "Şömine", s.fireplace);
-    item(deco, 301, "Yılbaşı ağacı", s.tree);
-    item(deco, 302, "Kardan adam", s.snowman);
+    item(deco, 300, t.fireplace, s.fireplace);
+    item(deco, 301, t.tree, s.tree);
+    item(deco, 302, t.snowman, s.snowman);
     sep(deco);
-    radio(deco, 310, s.side, &["Şömine solda", "Şömine sağda"]);
+    radio(deco, 310, s.side, &t.side);
     sep(deco);
-    radio(deco, 320, s.deco_size, &["Küçük", "Normal", "Büyük"]);
+    radio(deco, 320, s.deco_size, &t.deco_size);
     sep(deco);
-    item(deco, 330, "Fare yaklaşınca saydamlaş", s.hover_fade);
-    sub(m, "Süsler", deco);
+    item(deco, 330, t.hover_fade, s.hover_fade);
+    sub(m, t.decorations, deco);
 
     let lights = CreatePopupMenu().unwrap_or_default();
-    radio(lights, 400, s.lights, &["Parıltı", "Sırayla akan", "Dönüşümlü", "Sabit"]);
+    radio(lights, 400, s.lights, &t.light_modes);
     sep(lights);
-    item(lights, 410, "Parlama efekti", s.glow);
-    sub(m, "Işıklar", lights);
+    item(lights, 410, t.glow, s.glow);
+    sub(m, t.lights, lights);
 
     let santa = CreatePopupMenu().unwrap_or_default();
-    radio(santa, 500, s.santa, &["Kapalı", "Seyrek (8-12 dk)", "Normal (4-7 dk)", "Sık (1,5-3 dk)"]);
+    radio(santa, 500, s.santa, &t.santa_freq);
     sep(santa);
-    item(santa, 510, "Şimdi çağır", false);
-    sub(m, "Noel Baba", santa);
+    item(santa, 510, t.santa_now, false);
+    sub(m, t.santa, santa);
 
-    let kbm = CreatePopupMenu().unwrap_or_default();
-    if KB_OK.with(|c| c.get()) {
-        radio(
-            kbm,
-            600,
-            s.kb,
-            &["Kapalı (G-Helper yönetsin)", "Sahneyle uyumlu", "Şömine ateşi", "Noel ışıkları", "Kar"],
-        );
+    if KB_FOUND.with(|c| c.get()) {
+        let kbm = CreatePopupMenu().unwrap_or_default();
+        radio(kbm, 600, s.kb, &t.lighting_modes);
         sep(kbm);
-        radio(kbm, 610, s.kb_bright, &["Parlaklık: Düşük", "Parlaklık: Orta", "Parlaklık: Yüksek"]);
+        radio(kbm, 610, s.kb_bright, &t.lighting_bright);
+        sub(m, t.lighting, kbm);
     } else {
-        item_off(kbm, "Uyumlu klavye bulunamadı");
+        item_off(m, t.lighting_none);
     }
-    sub(m, "Klavye ve ışık çubuğu", kbm);
 
     let perf = CreatePopupMenu().unwrap_or_default();
-    radio(perf, 700, s.fps, &["20 kare/sn (en hafif)", "30 kare/sn", "60 kare/sn (en akıcı)"]);
+    radio(perf, 700, s.fps, &t.fps);
     sep(perf);
-    radio(perf, 710, s.battery, &["Pilde: normal", "Pilde: tasarruf", "Pilde: durdur"]);
-    sub(m, "Performans", perf);
+    radio(perf, 710, s.battery, &t.battery);
+    sub(m, t.performance, perf);
 
     sep(m);
-    item(m, 800, "Duraklat", s.paused);
-    item(m, 801, "Windows açılışında başlat", settings::autostart());
+    if DISPLAYS.with(|c| c.get()) > 1 {
+        item(m, 802, t.all_displays, s.all_displays);
+    }
+    item(m, 800, t.pause, s.paused);
+    item(m, 801, t.autostart, settings::autostart());
+    item(m, 803, &format!("{} {VERSION}", t.about), false);
     sep(m);
-    item(m, 900, "Kapat", false);
-    item(m, 901, "Başlangıçtan kaldır ve kapat", false);
+    item(m, 900, t.quit, false);
+    item(m, 901, t.quit_remove, false);
 
     let mut pt = POINT::default();
     let _ = GetCursorPos(&mut pt);
     let _ = SetForegroundWindow(hwnd);
     let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RIGHTALIGN, pt.x, pt.y, None, hwnd, None);
     let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
-    let _ = DestroyMenu(m); // alt menuler de silinir
+    let _ = DestroyMenu(m); // destroys the submenus too
     on_cmd(cmd.0 as u32);
 }
 
@@ -249,6 +384,8 @@ fn on_cmd(id: u32) {
         710..=712 => s.battery = id - 710,
         800 => s.paused = !s.paused,
         801 => settings::set_autostart(!settings::autostart()),
+        802 => s.all_displays = !s.all_displays,
+        803 => open_url(REPO),
         900 => set_flags(|f| f.quit = true),
         901 => {
             settings::set_autostart(false);
@@ -261,6 +398,17 @@ fn on_cmd(id: u32) {
     }
 }
 
+fn open_url(target: &str) {
+    let t = wide(target);
+    unsafe {
+        let _ = ShellExecuteW(None, w!("open"), PCWSTR(t.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+    }
+}
+
+fn is_ctl(hwnd: HWND) -> bool {
+    hwnd.0 as isize == CTL.with(|c| c.get())
+}
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
@@ -269,6 +417,16 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 if ev == WM_RBUTTONUP || ev == WM_LBUTTONUP || ev == WM_CONTEXTMENU {
                     show_menu(hwnd);
                 }
+                LRESULT(0)
+            }
+            WM_OPEN_MENU => {
+                // wait until the second Snowtop.exe has exited, or the menu closes at once
+                let _ = SetTimer(Some(hwnd), OPEN_MENU_TIMER, 300, None);
+                LRESULT(0)
+            }
+            WM_TIMER if wp.0 == OPEN_MENU_TIMER => {
+                let _ = KillTimer(Some(hwnd), OPEN_MENU_TIMER);
+                show_menu(hwnd);
                 LRESULT(0)
             }
             WM_WTSSESSION_CHANGE_C => {
@@ -298,14 +456,27 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 set_flags(|f| f.geo_changed = true);
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
+            WM_DEVICECHANGE => {
+                if wp.0 == DBT_DEVNODES_CHANGED {
+                    set_flags(|f| f.dev_changed = true);
+                }
+                LRESULT(1)
+            }
+            WM_CLOSE => {
+                // e.g. `taskkill /im Snowtop.exe`: quit cleanly (save the snow, release the keyboard)
+                set_flags(|f| f.quit = true);
+                LRESULT(0)
+            }
             WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
             WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
             WM_DESTROY => {
-                PostQuitMessage(0);
+                if is_ctl(hwnd) {
+                    PostQuitMessage(0);
+                }
                 LRESULT(0)
             }
             _ => {
-                if msg != 0 && msg == TASKBAR_CREATED.with(|c| c.get()) {
+                if msg != 0 && msg == TASKBAR_CREATED.with(|c| c.get()) && is_ctl(hwnd) {
                     tray_add(hwnd);
                     return LRESULT(0);
                 }
@@ -315,27 +486,35 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     }
 }
 
-unsafe fn fullscreen_active(own: HWND, mon: RECT) -> bool {
+// ---------- State ----------
+
+/// A game, video or other app is full screen on any display.
+unsafe fn fullscreen_active() -> bool {
     if let Ok(st) = SHQueryUserNotificationState() {
         if st == QUNS_RUNNING_D3D_FULL_SCREEN || st == QUNS_PRESENTATION_MODE || st == QUNS_BUSY {
             return true;
         }
     }
     let fg = GetForegroundWindow();
-    if fg.0.is_null() || fg == own {
+    if fg.0.is_null() {
         return false;
     }
     let mut buf = [0u16; 64];
     let n = GetClassNameW(fg, &mut buf);
     let cls = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-    if cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" {
+    if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "SnowtopCtl" | "SnowtopLayer") {
         return false;
     }
     let mut r = RECT::default();
     if GetWindowRect(fg, &mut r).is_err() {
         return false;
     }
-    r.left <= mon.left && r.top <= mon.top && r.right >= mon.right && r.bottom >= mon.bottom
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+        return false;
+    }
+    let m = mi.rcMonitor;
+    r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
 }
 
 unsafe fn on_ac_power() -> bool {
@@ -356,15 +535,12 @@ unsafe fn idle_secs() -> f32 {
     }
 }
 
-// ---------- Biriken karin kaydi ----------
-fn snow_file() -> std::path::PathBuf {
-    settings::data_dir().join("kar.dat")
-}
+// ---------- Saved snow (main display only) ----------
 
 fn save_snow(sc: &scene::Scene) {
     let (w, cw, dep) = sc.snow_data();
     let mut b = Vec::with_capacity(24 + dep.len() * 4);
-    b.extend_from_slice(b"NKR2");
+    b.extend_from_slice(b"NKR2"); // format id, kept from the earlier build
     b.extend_from_slice(&w.to_le_bytes());
     b.extend_from_slice(&cw.to_le_bytes());
     let now = std::time::SystemTime::now()
@@ -377,11 +553,11 @@ fn save_snow(sc: &scene::Scene) {
         b.extend_from_slice(&d.to_le_bytes());
     }
     let _ = std::fs::create_dir_all(settings::data_dir());
-    let _ = std::fs::write(snow_file(), b);
+    let _ = std::fs::write(settings::snow_file(), b);
 }
 
 fn load_snow(sc: &mut scene::Scene, melt: bool, s: f32) {
-    let Ok(b) = std::fs::read(snow_file()) else { return };
+    let Ok(b) = std::fs::read(settings::snow_file()) else { return };
     if b.len() < 24 || &b[0..4] != b"NKR2" {
         return;
     }
@@ -403,98 +579,143 @@ fn load_snow(sc: &mut scene::Scene, melt: bool, s: f32) {
     sc.load_snow(w, cw, &dep, melt_px);
 }
 
+/// %LOCALAPPDATA%\Snowtop\status.txt: what Snowtop sees, for bug reports.
+fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on: bool) {
+    use std::fmt::Write;
+    let mut o = String::new();
+    let _ = writeln!(o, "Snowtop {VERSION}\r");
+    let _ = writeln!(o, "Displays: {} (snow on {})\r", DISPLAYS.with(|c| c.get()), layers.len());
+    let light = match (kb_found, kb_on, kb.as_mut().and_then(|k| k.layout())) {
+        (false, _, _) => "no compatible device".to_string(),
+        (true, false, _) => "off".to_string(),
+        (true, true, None) => "starting".to_string(),
+        (true, true, Some(l)) => {
+            let lamps: usize = l.iter().map(|d| d.len()).sum();
+            let keys: usize = l.iter().map(|d| d.iter().filter(|x| x.key).count()).sum();
+            format!("{} device(s), {lamps} lamps ({keys} keys, {} other)", l.len(), lamps - keys)
+        }
+    };
+    let _ = writeln!(o, "Keyboard & RGB lighting: {light}\r");
+    for (i, l) in layers.iter().enumerate() {
+        let (fl, caps, segs, mx) = l.scene.stats();
+        let _ = writeln!(
+            o,
+            "Display {}: {}x{} at {},{} scale {:.2}; {fl} flakes, {caps} windows with snow ({segs} visible parts), tallest {mx:.1} px\r",
+            i + 1,
+            l.geo.w,
+            l.geo.h,
+            l.geo.x,
+            l.geo.y,
+            l.geo.s
+        );
+    }
+    let _ = std::fs::create_dir_all(settings::data_dir());
+    let _ = std::fs::write(settings::data_dir().join("status.txt"), o);
+}
+
+/// `Snowtop.exe --lamp-info`: writes a lighting report and opens it in the text editor
+/// (or prints it, when the output is redirected).
+fn lamp_info() {
+    use std::io::Write;
+    let report = kb::diag();
+    let dir = settings::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let p = dir.join("lighting.txt");
+    let saved = std::fs::write(&p, &report).is_ok();
+    let piped = unsafe {
+        use windows::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+        GetStdHandle(STD_OUTPUT_HANDLE).is_ok_and(|h| !h.is_invalid() && !h.0.is_null())
+    };
+    if piped {
+        let _ = std::io::stdout().write_all(report.as_bytes());
+    } else if saved {
+        open_url(&p.to_string_lossy());
+    }
+}
+
+/// Snowtop is already running: open its menu instead of starting a second copy.
+unsafe fn open_running_menu() {
+    if let Ok(h) = FindWindowW(CTL_CLASS, PCWSTR::null()) {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        let _ = AllowSetForegroundWindow(pid);
+        let _ = PostMessageW(Some(h), WM_OPEN_MENU, WPARAM(0), LPARAM(0));
+    }
+}
+
 fn main() {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-        let args: Vec<String> = std::env::args().collect();
-        if args.iter().any(|a| a == "--kaldir") {
+        let args: Vec<String> = std::env::args().skip(1).map(|a| a.to_lowercase()).collect();
+        let has = |names: &[&str]| args.iter().any(|a| names.contains(&a.as_str()));
+        if has(&["--uninstall", "--kaldir"]) {
             settings::set_autostart(false);
             return;
         }
-
-        let _mutex = CreateMutexW(None, true, w!("Local\\NoelKar_Tekil"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        if has(&["--lamp-info"]) {
+            lamp_info();
             return;
         }
-        settings::load();
-        if args.iter().any(|a| a == "--kur") {
+
+        let _mutex = CreateMutexW(None, true, w!("Local\\Snowtop.SingleInstance"));
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            open_running_menu();
+            return;
+        }
+        let first_run = settings::load();
+        if has(&["--autostart", "--kur"]) {
             settings::set_autostart(true);
         }
+        settings::repair_autostart();
 
         let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
-        let cls = w!("NoelKarPencere");
-        let wc = WNDCLASSEXW {
-            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(wndproc),
-            hInstance: hinst,
-            lpszClassName: cls,
-            ..Default::default()
-        };
-        RegisterClassExW(&wc);
+        for cls in [CTL_CLASS, LAYER_CLASS] {
+            let wc = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                lpfnWndProc: Some(wndproc),
+                hInstance: hinst,
+                lpszClassName: cls,
+                ..Default::default()
+            };
+            RegisterClassExW(&wc);
+        }
         TASKBAR_CREATED.with(|c| c.set(RegisterWindowMessageW(w!("TaskbarCreated"))));
         HICON_TRAY.with(|c| c.set(icon::make_icon().0 as isize));
 
-        let mut geo = geometry();
-        let ex = WS_EX_NOREDIRECTIONBITMAP
-            | WS_EX_TOPMOST
-            | WS_EX_TOOLWINDOW
-            | WS_EX_TRANSPARENT
-            | WS_EX_LAYERED
-            | WS_EX_NOACTIVATE;
-        let Ok(hwnd) = CreateWindowExW(ex, cls, w!("NoelKar"), WS_POPUP, geo.x, geo.y, geo.w, geo.h, None, None, Some(hinst), None)
+        // hidden window: tray icon, session / power / display / device notifications
+        let Ok(ctl) = CreateWindowExW(WS_EX_TOOLWINDOW, CTL_CLASS, w!("Snowtop"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None)
         else {
             return;
         };
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        CTL.with(|c| c.set(ctl.0 as isize));
 
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(12345);
         let mut applied = settings::get();
-        let build = |geo: &Geo, st: settings::Settings| -> Option<(comp::Comp, scene::Scene)> {
-            let c = comp::Comp::new(hwnd).ok()?;
-            let sc = scene::Scene::new(&c, geo.w as f32, geo.h as f32, geo.s, geo.x, geo.y, st, seed).ok()?;
-            Some((c, sc))
-        };
-        let Some((mut comp, mut scene)) = build(&geo, applied) else { return };
+        let mut layers = build_layers(hinst, &displays(applied.all_displays), applied, seed);
+        if layers.is_empty() {
+            let _ = DestroyWindow(ctl);
+            return;
+        }
         if applied.save_snow {
-            load_snow(&mut scene, applied.melt, geo.s);
+            let s = layers[0].geo.s;
+            load_snow(&mut layers[0].scene, applied.melt, s);
         }
 
-        let mut kb = kb::Kb::open();
-        KB_OK.with(|c| c.set(kb.is_some()));
-        let kb_line = {
-            match &kb {
-                Some(k) => {
-                    let keys = k.lamps.iter().filter(|l| l.key).count();
-                    format!(
-                        "Klavye bulundu: {} isik ({} klavye bolgesi, {} isik cubugu)\r\n",
-                        k.lamps.len(),
-                        keys,
-                        k.lamps.len() - keys
-                    )
-                }
-                None => "Uyumlu klavye bulunamadi\r\n".to_string(),
-            }
-        };
-        let write_status = |sc: &scene::Scene| {
-            let (fl, caps, segs, mx) = sc.stats();
-            let txt = format!(
-                "{kb_line}Kar tanesi: {fl}\r\nKarli pencere: {caps} ({segs} gorunen parca), en yuksek pencere kari: {mx:.1} px\r\n"
-            );
-            let _ = std::fs::create_dir_all(settings::data_dir());
-            let _ = std::fs::write(settings::data_dir().join("durum.txt"), txt);
-        };
-        write_status(&scene);
-        let mut t_status = 10.0f32;
-        let mut kb_buf: Vec<[u8; 3]> = Vec::new();
+        let mut kb_found = kb::probe() > 0;
+        KB_FOUND.with(|c| c.set(kb_found));
+        let mut kb: Option<kb::Kb> = (applied.kb > 0 && kb_found).then(kb::Kb::start);
 
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        tray_add(hwnd);
-        let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
-        let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+        tray_add(ctl);
+        if first_run {
+            let t = lang::get();
+            tray_balloon(ctl, t.welcome_title, t.welcome);
+        }
+        let _ = WTSRegisterSessionNotification(ctl, NOTIFY_FOR_THIS_SESSION);
+        let _ = RegisterPowerSettingNotification(HANDLE(ctl.0), &GUID_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
 
         let timer = CreateWaitableTimerExW(None, PCWSTR::null(), CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS.0).ok();
 
@@ -504,14 +725,17 @@ fn main() {
         let mut t_kb = 0.0f32;
         let mut t_kb_ctrl = 4.0f32;
         let mut t_save = 60.0f32;
+        let mut t_status = 3.0f32;
         let mut t_trim = 8.0f32;
         let mut t_rebuild = 0.0f32;
+        let mut t_dev = 0.0f32;
         let mut visible = true;
         let mut hidden = false;
         let mut on_ac = true;
         let mut idle = 0.0f32;
+        let mut kb_buf: Vec<[u8; 3]> = Vec::new();
 
-        loop {
+        'main: loop {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 if msg.message == WM_QUIT {
@@ -527,38 +751,80 @@ fn main() {
             }
             if fl.geo_changed {
                 set_flags(|f| f.geo_changed = false);
-                let g2 = geometry();
-                if g2.w != geo.w || g2.h != geo.h || g2.x != geo.x || g2.y != geo.y || g2.s != geo.s {
-                    geo = g2;
-                    let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), geo.x, geo.y, geo.w, geo.h, SWP_NOACTIVATE);
-                    scene.resize(&comp, geo.w as f32, geo.h as f32, geo.s, geo.x, geo.y);
+                let g2 = displays(applied.all_displays);
+                let same = g2.len() == layers.len() && g2.iter().zip(&layers).all(|(a, l)| a.primary == l.geo.primary);
+                if same {
+                    for (g, l) in g2.iter().zip(layers.iter_mut()) {
+                        if *g != l.geo {
+                            let _ = SetWindowPos(l.win.0, Some(HWND_TOPMOST), g.x, g.y, g.w, g.h, SWP_NOACTIVATE);
+                            l.scene.resize(&l.comp, g.w as f32, g.h as f32, g.s, g.x, g.y);
+                            l.geo = *g;
+                        }
+                    }
+                } else {
+                    rebuild(hinst, &mut layers, applied, seed);
+                    if layers.is_empty() {
+                        break;
+                    }
+                    visible = true;
                 }
             }
             let cur = settings::get();
             if cur != applied {
-                scene.apply(&comp, cur);
-                if cur.kb == 0 {
-                    if let Some(k) = kb.as_mut() {
-                        k.release();
+                if cur.all_displays != applied.all_displays {
+                    rebuild(hinst, &mut layers, cur, seed);
+                    if layers.is_empty() {
+                        break;
+                    }
+                    visible = true;
+                } else {
+                    for l in layers.iter_mut() {
+                        l.scene.apply(&l.comp, cur);
                     }
                 }
+                if cur.kb == 0 {
+                    kb = None; // releases the device and closes it
+                } else if kb.is_none() && kb_found {
+                    kb = Some(kb::Kb::start());
+                }
                 if cur.save_snow && !applied.save_snow {
-                    save_snow(&scene);
+                    save_snow(&layers[0].scene);
                 }
                 applied = cur;
             }
             if fl.clear_snow {
                 set_flags(|f| f.clear_snow = false);
-                scene.clear_snow();
+                for l in layers.iter_mut() {
+                    l.scene.clear_snow();
+                }
             }
             if fl.summon {
                 set_flags(|f| f.summon = false);
-                scene.summon_santa(&comp);
+                let l = &mut layers[0];
+                l.scene.summon_santa(&l.comp);
+            }
+            if fl.dev_changed {
+                set_flags(|f| f.dev_changed = false);
+                t_dev = 2.0; // wait until the device settles
             }
 
             let frame_start = Instant::now();
             let dt = (frame_start - last).as_secs_f32().min(0.1);
             last = frame_start;
+
+            if t_dev > 0.0 {
+                t_dev -= dt;
+                if t_dev <= 0.0 {
+                    kb_found = kb::probe() > 0;
+                    KB_FOUND.with(|c| c.set(kb_found));
+                    if applied.kb > 0 {
+                        kb = None;
+                        if kb_found {
+                            kb = Some(kb::Kb::start());
+                        }
+                    }
+                }
+            }
 
             t_state -= dt;
             if t_state <= 0.0 {
@@ -569,17 +835,19 @@ fn main() {
                     || fl.locked
                     || fl.display_off
                     || (applied.battery == 2 && !on_ac)
-                    || fullscreen_active(hwnd, geo.mon);
+                    || fullscreen_active();
             }
             if hidden {
                 if visible {
-                    let _ = ShowWindow(hwnd, SW_HIDE);
+                    for l in &layers {
+                        let _ = ShowWindow(l.win.0, SW_HIDE);
+                    }
                     visible = false;
                     if let Some(k) = kb.as_mut() {
-                        k.release(); // oyunda/kilitte klavye G-Helper efektine doner
+                        k.release(); // the keyboard goes back to its own effect
                     }
                     if applied.save_snow {
-                        save_snow(&scene);
+                        save_snow(&layers[0].scene);
                     }
                 }
                 let _ = MsgWaitForMultipleObjects(None, false, 500, QS_ALLINPUT);
@@ -587,59 +855,63 @@ fn main() {
                 last = Instant::now();
                 continue;
             } else if !visible {
-                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                for l in &layers {
+                    let _ = ShowWindow(l.win.0, SW_SHOWNOACTIVATE);
+                }
                 visible = true;
             }
 
             t_top -= dt;
             if t_top <= 0.0 {
                 t_top = 2.0;
-                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                for l in &layers {
+                    let _ = SetWindowPos(l.win.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
             }
 
             let mut cp = POINT::default();
             let _ = GetCursorPos(&mut cp);
-            scene.update(&comp, hwnd, dt, (cp.x - geo.x) as f32, (cp.y - geo.y) as f32);
-            scene.render(&comp, dt);
-            if comp.commit().is_err() {
-                // ekran karti surucusu yenilendi vb.: yeniden kur
+            for l in layers.iter_mut() {
+                l.scene.update(&l.comp, l.win.0, dt, (cp.x - l.geo.x) as f32, (cp.y - l.geo.y) as f32);
+                l.scene.render(&l.comp, dt);
+            }
+            // all layers share one device: one commit covers them all
+            if layers[0].comp.commit().is_err() {
+                // the graphics driver was updated or reset: start over
                 t_rebuild -= dt;
                 if t_rebuild <= 0.0 {
                     t_rebuild = 5.0;
-                    drop(scene);
-                    drop(comp);
-                    match build(&geo, applied) {
-                        Some((c, s)) => {
-                            comp = c;
-                            scene = s;
-                        }
-                        None => {
-                            drop(kb);
-                            tray_remove(hwnd);
-                            return;
-                        }
+                    layers.clear();
+                    layers = build_layers(hinst, &displays(applied.all_displays), applied, seed);
+                    if layers.is_empty() {
+                        break 'main;
                     }
+                    visible = true;
                 }
             }
 
-            // klavye ve isik cubugu
+            // keyboard and RGB lighting, timed with the main display's scene
             let saver = applied.battery == 1 && !on_ac;
             if let Some(k) = kb.as_mut() {
-                if applied.kb > 0 {
-                    if idle > 300.0 {
-                        k.release(); // kullanilmiyorken klavye kendi zaman asimina birakilir
-                    } else {
-                        t_kb -= dt;
-                        if t_kb <= 0.0 {
-                            t_kb = if saver { 1.0 / 8.0 } else { 1.0 / 15.0 };
-                            scene.kb_colors(&k.lamps, &mut kb_buf);
-                            k.send(&kb_buf);
-                        }
-                        t_kb_ctrl -= dt;
-                        if t_kb_ctrl <= 0.0 {
-                            t_kb_ctrl = 4.0;
-                            k.reassert();
-                        }
+                if idle > 300.0 {
+                    k.release(); // not in use: let the keyboard time out on its own
+                } else if let Some(lay) = k.layout() {
+                    t_kb -= dt;
+                    if t_kb <= 0.0 {
+                        t_kb = if saver { 1.0 / 8.0 } else { 1.0 / 15.0 };
+                        let frame = lay
+                            .iter()
+                            .map(|lamps| {
+                                layers[0].scene.kb_colors(lamps, &mut kb_buf);
+                                kb_buf.clone()
+                            })
+                            .collect();
+                        k.frame(frame);
+                    }
+                    t_kb_ctrl -= dt;
+                    if t_kb_ctrl <= 0.0 {
+                        t_kb_ctrl = 4.0;
+                        k.reassert();
                     }
                 }
             }
@@ -647,14 +919,14 @@ fn main() {
             t_save -= dt;
             if t_save <= 0.0 {
                 t_save = 60.0;
-                if applied.save_snow && scene.take_changed() {
-                    save_snow(&scene);
+                if applied.save_snow && layers[0].scene.take_changed() {
+                    save_snow(&layers[0].scene);
                 }
             }
             t_status -= dt;
             if t_status <= 0.0 {
                 t_status = 30.0;
-                write_status(&scene);
+                write_status(&layers, &mut kb, kb_found, applied.kb > 0);
             }
             t_trim -= dt;
             if t_trim <= 0.0 {
@@ -662,12 +934,12 @@ fn main() {
                 let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
             }
 
-            // kare hizi: ayara gore; pencere surukleniyorsa kisa sure 60
+            // frame rate: from the settings; briefly 60 while a window is dragged
             let mut fps = [20.0, 30.0, 60.0][applied.fps as usize];
             if saver {
                 fps = f32::min(fps, 20.0);
             }
-            if scene.is_moving() && !saver {
+            if layers.iter().any(|l| l.scene.is_moving()) && !saver {
                 fps = 60.0;
             }
             let target = 1.0 / fps;
@@ -686,10 +958,13 @@ fn main() {
         }
 
         if applied.save_snow {
-            save_snow(&scene);
+            if let Some(l) = layers.first() {
+                save_snow(&l.scene);
+            }
         }
         drop(kb);
-        tray_remove(hwnd);
-        let _ = DestroyWindow(hwnd);
+        tray_remove(ctl);
+        layers.clear();
+        let _ = DestroyWindow(ctl);
     }
 }

@@ -1,8 +1,19 @@
 [package]
-name = "noelkar"
+name = "snowtop"
 version = "1.0.0"
 edition = "2021"
-description = "Masaustune kar, somine ve Noel Baba ekleyen hafif yilbasi katmani"
+rust-version = "1.80"
+description = "A cozy Christmas overlay for Windows 11: snow piles up on your taskbar and windows, with a fireplace, a lit tree and Santa flying by."
+license = "Apache-2.0"
+repository = "https://github.com/C1H4N/Snowtop"
+readme = "README.md"
+keywords = ["christmas", "snow", "windows", "desktop", "overlay"]
+categories = ["gui"]
+publish = false
+
+[[bin]]
+name = "Snowtop"
+path = "src/main.rs"
 
 [dependencies]
 windows-numerics = "0.3"
@@ -21,9 +32,11 @@ features = [
   "Win32_Graphics_Dxgi",
   "Win32_Graphics_Dxgi_Common",
   "Win32_Graphics_DirectComposition",
+  "Win32_Globalization",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Shell",
   "Win32_UI_HiDpi",
+  "Win32_System_Console",
   "Win32_System_LibraryLoader",
   "Win32_System_Threading",
   "Win32_System_Power",

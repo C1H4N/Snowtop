@@ -160,9 +160,6 @@ impl<'a> Painter<'a> {
         let m = Matrix3x2 { M31: m.M31 + self.ox, M32: m.M32 + self.oy, ..m };
         unsafe { self.ctx.SetTransform(&m) }
     }
-    fn reset(&self) {
-        self.tf(aff(1.0, 0.0, 0.0, 1.0, 0.0, 0.0));
-    }
     /// y yukari yerel cerceve: ekran = (fx + k*x, fy - k*y)
     fn frame(&self, k: f32, fx: f32, fy: f32) {
         self.tf(aff(k, 0.0, 0.0, -k, fx, fy));
@@ -295,6 +292,9 @@ struct Santa {
 }
 
 pub struct Scene {
+    /// The main display shows the decorations, Santa and the keyboard effect;
+    /// other displays only get snow.
+    primary: bool,
     w: f32,
     h: f32,
     s: f32,
@@ -368,7 +368,19 @@ pub struct Scene {
 const M: f32 = 22.0; // dekor yuzeyindeki parlama payi (birim)
 
 impl Scene {
-    pub fn new(comp: &Comp, w: f32, h: f32, s: f32, ox: i32, oy: i32, st: Settings, seed: u64) -> windows::core::Result<Self> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        comp: &Comp,
+        w: f32,
+        h: f32,
+        s: f32,
+        ox: i32,
+        oy: i32,
+        st: Settings,
+        seed: u64,
+        primary: bool,
+    ) -> windows::core::Result<Self> {
+        let st = mask(st, primary);
         let mk = || comp.visual();
         let mk3 = || comp.visual3();
         let far = mk()?;
@@ -392,6 +404,7 @@ impl Scene {
             santav.SetVisible(false)?;
         }
         let mut sc = Scene {
+            primary,
             w,
             h,
             s,
@@ -525,6 +538,7 @@ impl Scene {
 
     /// Ayarlar degisti: sadece etkilenen parcalari yeniden kur.
     pub fn apply(&mut self, comp: &Comp, n: Settings) {
+        let n = mask(n, self.primary);
         let o = self.st;
         self.st = n;
         if o.flake_size != n.flake_size || o.glow != n.glow {
@@ -1106,7 +1120,7 @@ impl Scene {
     }
 
     pub fn summon_santa(&mut self, comp: &Comp) {
-        if self.santa.is_none() {
+        if self.primary && self.santa.is_none() {
             self.spawn_santa(comp);
         }
     }
@@ -2021,6 +2035,17 @@ impl Scene {
             ]);
         }
     }
+}
+
+/// Displays other than the main one only get snow.
+fn mask(mut st: Settings, primary: bool) -> Settings {
+    if !primary {
+        st.fireplace = false;
+        st.tree = false;
+        st.snowman = false;
+        st.santa = 0;
+    }
+    st
 }
 
 // pencere kari: kenarlara dogru yuvarlanir

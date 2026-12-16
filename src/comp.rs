@@ -120,6 +120,27 @@ impl Comp {
         }
     }
 
+    /// Same devices and brushes, drawing into another window (one window per display).
+    /// One `commit()` on any of them commits all.
+    pub fn sibling(&self, hwnd: HWND) -> Result<Self> {
+        unsafe {
+            let target = self.dev.CreateTargetForHwnd(hwnd, true)?;
+            let root = self.dev.CreateVisual()?;
+            target.SetRoot(&root)?;
+            Ok(Comp {
+                dev: self.dev.clone(),
+                _target: target,
+                root,
+                rctx: self.rctx.clone(),
+                factory: self.factory.clone(),
+                brush: self.brush.clone(),
+                glows: self.glows.clone(),
+                _d2dev: self._d2dev.clone(),
+                _d3d: self._d3d.clone(),
+            })
+        }
+    }
+
     pub fn visual(&self) -> Result<IDCompositionVisual2> {
         unsafe {
             let v = self.dev.CreateVisual()?;

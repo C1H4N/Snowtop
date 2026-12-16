@@ -1,46 +1,53 @@
-//! Ayarlar: HKCU\Software\NoelKar ve baslangic (Run) kaydi.
+//! Settings in HKCU\Software\Snowtop, and the optional autostart (Run) entry.
+//! Settings from the earlier private build (HKCU\Software\NoelKar) are copied over once.
 
 use std::cell::Cell;
+use std::path::PathBuf;
 use windows::core::*;
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::*;
 
+pub const APP: &str = "Snowtop";
+
 #[derive(Clone, Copy, PartialEq)]
 pub struct Settings {
-    /// 0 kapali, 1 az, 2 normal, 3 yogun, 4 tipi
+    /// 0 off, 1 light, 2 normal, 3 heavy, 4 blizzard
     pub density: u32,
-    /// 0 kucuk, 1 normal, 2 buyuk
+    /// 0 small, 1 normal, 2 large
     pub flake_size: u32,
-    /// 0 sakin, 1 hafif, 2 ruzgarli
+    /// 0 calm, 1 breeze, 2 windy
     pub wind: u32,
+    /// snow piles up above the taskbar
     pub ground: bool,
+    /// snow piles up on top of windows
     pub caps: bool,
-    /// 0 alcak, 1 orta, 2 yuksek, 3 cok yuksek
+    /// 0 low, 1 medium, 2 high, 3 very high
     pub pile_max: u32,
     pub save_snow: bool,
     pub melt: bool,
     pub fireplace: bool,
     pub tree: bool,
     pub snowman: bool,
-    /// 0 somine solda, 1 somine sagda
+    /// 0 fireplace on the left, 1 on the right
     pub side: u32,
-    /// 0 kucuk, 1 normal, 2 buyuk
+    /// 0 small, 1 normal, 2 large
     pub deco_size: u32,
     pub hover_fade: bool,
-    /// 0 parilti, 1 sirayla, 2 donusumlu, 3 sabit
+    /// 0 twinkle, 1 chase, 2 alternate, 3 steady
     pub lights: u32,
     pub glow: bool,
-    /// 0 kapali, 1 seyrek, 2 normal, 3 sik
+    /// 0 off, 1 rarely, 2 sometimes, 3 often
     pub santa: u32,
-    /// 0 kapali (G-Helper), 1 sahneyle uyumlu, 2 somine, 3 noel isiklari, 4 kar
+    /// keyboard / RGB lighting: 0 off, 1 match the scene, 2 fireplace, 3 Christmas lights, 4 snow
     pub kb: u32,
-    /// 0 dusuk, 1 orta, 2 yuksek
+    /// 0 low, 1 medium, 2 high
     pub kb_bright: u32,
     /// 0 = 20, 1 = 30, 2 = 60 FPS
     pub fps: u32,
-    /// 0 normal, 1 tasarruf, 2 durdur
+    /// on battery: 0 normal, 1 power saving, 2 pause
     pub battery: u32,
     pub paused: bool,
+    pub all_displays: bool,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -61,19 +68,28 @@ pub const DEFAULT: Settings = Settings {
     lights: 0,
     glow: true,
     santa: 2,
-    kb: 1,
+    kb: 0,
     kb_bright: 2,
     fps: 1,
     battery: 1,
     paused: false,
+    all_displays: true,
 };
 
-const N: usize = 22;
+const N: usize = 23;
 const NAMES: [&str; N] = [
+    "Density", "FlakeSize", "Wind", "PileOnTaskbar", "PileOnWindows", "PileMax", "KeepSnow", "Melt",
+    "Fireplace", "Tree", "Snowman", "Side", "DecoSize", "HoverFade", "Lights", "Glow", "Santa",
+    "Lighting", "LightingBrightness", "Fps", "Battery", "Paused", "AllDisplays",
+];
+/// Value names of the earlier private build, same order (it had no "AllDisplays").
+const OLD_NAMES: [&str; N - 1] = [
     "Yogunluk", "Boyut", "Ruzgar", "Yer", "Pencere", "KarYuk", "Kaydet", "Erime", "Somine", "Agac",
     "KardanAdam", "Taraf", "DekorBoyut", "Saydam", "Isik", "Parlama", "NoelBaba", "Klavye",
     "KlavyeParlak", "FPS", "Pil", "Duraklat",
 ];
+const VERSION_VALUE: &str = "Version";
+const SETTINGS_VERSION: u32 = 1;
 
 impl Settings {
     fn to_arr(self) -> [u32; N] {
@@ -82,7 +98,7 @@ impl Settings {
             self.density, self.flake_size, self.wind, b(self.ground), b(self.caps), self.pile_max,
             b(self.save_snow), b(self.melt), b(self.fireplace), b(self.tree), b(self.snowman),
             self.side, self.deco_size, b(self.hover_fade), self.lights, b(self.glow), self.santa,
-            self.kb, self.kb_bright, self.fps, self.battery, b(self.paused),
+            self.kb, self.kb_bright, self.fps, self.battery, b(self.paused), b(self.all_displays),
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -109,6 +125,7 @@ impl Settings {
             fps: a[19].min(2),
             battery: a[20].min(2),
             paused: a[21] != 0,
+            all_displays: a[22] != 0,
         }
     }
 }
@@ -117,32 +134,41 @@ thread_local! {
     static S: Cell<Settings> = const { Cell::new(DEFAULT) };
 }
 
-const KEY: PCWSTR = w!("Software\\NoelKar");
+const KEY: PCWSTR = w!("Software\\Snowtop");
+const OLD_KEY: PCWSTR = w!("Software\\NoelKar");
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+const RUN_VALUE: PCWSTR = w!("Snowtop");
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn read_dword(name: &str) -> Option<u32> {
+fn read_dword(key: PCWSTR, name: &str) -> Option<u32> {
     let n = wide(name);
     unsafe {
         let mut v: u32 = 0;
         let mut sz = 4u32;
         let r = RegGetValueW(
             HKEY_CURRENT_USER,
-            KEY,
+            key,
             PCWSTR(n.as_ptr()),
             RRF_RT_REG_DWORD,
             None,
             Some(&mut v as *mut u32 as *mut _),
             Some(&mut sz),
         );
-        if r == ERROR_SUCCESS {
-            Some(v)
-        } else {
-            None
+        (r == ERROR_SUCCESS).then_some(v)
+    }
+}
+
+fn key_exists(key: PCWSTR) -> bool {
+    unsafe {
+        let mut hk = HKEY::default();
+        let ok = RegOpenKeyExW(HKEY_CURRENT_USER, key, None, KEY_READ, &mut hk) == ERROR_SUCCESS;
+        if ok {
+            let _ = RegCloseKey(hk);
         }
+        ok
     }
 }
 
@@ -170,21 +196,51 @@ fn write_all(vals: &[(&str, u32)]) {
     }
 }
 
-pub fn load() {
+/// Reads the settings. Returns true on the very first run (nothing saved yet, nothing to
+/// migrate); the defaults are then saved so the next start is not a first run.
+pub fn load() -> bool {
     let mut a = DEFAULT.to_arr();
-    let v2 = read_dword("Surum").unwrap_or(1) >= 2;
-    for (i, name) in NAMES.iter().enumerate() {
-        if let Some(v) = read_dword(name) {
+    let saved = read_dword(KEY, VERSION_VALUE).is_some();
+    let mut first_run = false;
+    if saved {
+        for (i, name) in NAMES.iter().enumerate() {
+            if let Some(v) = read_dword(KEY, name) {
+                a[i] = v;
+            }
+        }
+    } else if key_exists(OLD_KEY) {
+        migrate(&mut a);
+    } else {
+        first_run = true;
+    }
+    let s = Settings::from_arr(a);
+    if saved {
+        S.with(|c| c.set(s));
+    } else {
+        set(s);
+    }
+    first_run
+}
+
+/// Copies the settings and the saved snow of the earlier private build ("NoelKar").
+fn migrate(a: &mut [u32; N]) {
+    for (i, name) in OLD_NAMES.iter().enumerate() {
+        if let Some(v) = read_dword(OLD_KEY, name) {
             a[i] = v;
         }
     }
-    // Surum 1'de yogunluk 0..2 idi (az/normal/yogun)
-    if !v2 {
-        if let Some(d) = read_dword("Yogunluk") {
+    // its first version had three density steps (light/normal/heavy)
+    if read_dword(OLD_KEY, "Surum").unwrap_or(1) < 2 {
+        if let Some(d) = read_dword(OLD_KEY, "Yogunluk") {
             a[0] = (d + 1).min(3);
         }
     }
-    S.with(|c| c.set(Settings::from_arr(a)));
+    let old = local_dir("NoelKar").join("kar.dat");
+    let new = snow_file();
+    if old.exists() && !new.exists() {
+        let _ = std::fs::create_dir_all(data_dir());
+        let _ = std::fs::copy(old, new);
+    }
 }
 
 pub fn get() -> Settings {
@@ -195,15 +251,33 @@ pub fn set(s: Settings) {
     S.with(|c| c.set(s));
     let a = s.to_arr();
     let mut vals: Vec<(&str, u32)> = NAMES.iter().copied().zip(a.iter().copied()).collect();
-    vals.push(("Surum", 2));
+    vals.push((VERSION_VALUE, SETTINGS_VERSION));
     write_all(&vals);
 }
 
-pub fn autostart() -> bool {
+fn run_value() -> Option<String> {
     unsafe {
-        RegGetValueW(HKEY_CURRENT_USER, RUN, w!("NoelKar"), RRF_RT_REG_SZ, None, None, None)
-            == ERROR_SUCCESS
+        let mut buf = [0u16; 1024];
+        let mut sz = (buf.len() * 2) as u32;
+        let r = RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN,
+            RUN_VALUE,
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut sz),
+        );
+        if r != ERROR_SUCCESS {
+            return None;
+        }
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..n]))
     }
+}
+
+pub fn autostart() -> bool {
+    run_value().is_some()
 }
 
 pub fn set_autostart(on: bool) {
@@ -215,19 +289,38 @@ pub fn set_autostart(on: bool) {
             let bytes = std::slice::from_raw_parts(wv.as_ptr() as *const u8, wv.len() * 2);
             let mut hk = HKEY::default();
             if RegOpenKeyExW(HKEY_CURRENT_USER, RUN, None, KEY_SET_VALUE, &mut hk) == ERROR_SUCCESS {
-                let _ = RegSetValueExW(hk, w!("NoelKar"), None, REG_SZ, Some(bytes));
+                let _ = RegSetValueExW(hk, RUN_VALUE, None, REG_SZ, Some(bytes));
                 let _ = RegCloseKey(hk);
             }
         } else {
-            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("NoelKar"));
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, RUN_VALUE);
         }
     }
 }
 
-/// Kaydedilen kar birikintisi dosyasi
-pub fn data_dir() -> std::path::PathBuf {
+/// If autostart is on but points to an exe that no longer exists (the user moved it),
+/// point it at this exe.
+pub fn repair_autostart() {
+    if let Some(v) = run_value() {
+        let path = v.trim().trim_matches('"');
+        if !std::path::Path::new(path).exists() {
+            set_autostart(true);
+        }
+    }
+}
+
+fn local_dir(name: &str) -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
-        .map(std::path::PathBuf::from)
+        .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("NoelKar")
+    base.join(name)
+}
+
+/// %LOCALAPPDATA%\Snowtop: saved snow and the status file.
+pub fn data_dir() -> PathBuf {
+    local_dir(APP)
+}
+
+pub fn snow_file() -> PathBuf {
+    data_dir().join("snow.dat")
 }

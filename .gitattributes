@@ -1,0 +1,6 @@
+* text=auto eol=lf
+# goes into the release zip; Notepad-friendly
+packaging/README.txt text eol=crlf
+*.ico binary
+*.png binary
+*.gif binary

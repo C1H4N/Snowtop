@@ -21,17 +21,26 @@ the tree lights blink, and every now and then Santa's sleigh flies across the sc
 
 ## What it does
 
-- **Snow that piles up.** Flakes drift in the wind and settle above the taskbar in soft, wind-swept drifts, never a flat strip.
-- **Snow on your windows.** It gathers on top of every window that isn't maximized, grows little icicles, follows the window when you drag it, and shakes off when you drag fast.
-- **A warm corner.** A brick fireplace with a flickering fire and rising embers, blinking bulbs on the mantel, a lit Christmas tree with a glowing star, and a snowman who blinks and waves.
-- **Frost on the glass.** Optional feathery frost in the top corners of the screen, drawn once so it costs nothing while it sits there.
+<table>
+<tr>
+<td width="50%" valign="top"><img src="assets/feature-windows.gif" alt="Snow on top of a window follows it while it is dragged slowly and shakes off when it is dragged fast"><br><b>Snow on your windows.</b> It gathers on every window that isn't maximized, grows little icicles, follows the window when you drag it and shakes off when you drag fast.</td>
+<td width="50%" valign="top"><img src="assets/demo-fireplace.gif" alt="A fireplace with a flickering fire and blinking bulbs next to a lit Christmas tree"><br><b>A warm corner.</b> A brick fireplace with a flickering fire and rising embers, blinking bulbs on the mantel, a lit tree with a glowing star, and a snowman who blinks and waves.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="assets/feature-sweep.gif" alt="A quick mouse swipe through the snow above the taskbar sends it flying"><br><b>Sweep it away.</b> Swipe the mouse quickly sideways through the snow on the taskbar or on a window and it flies off. The gap fills up again with fresh snow.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="assets/feature-look.png" alt="Three styles side by side: round white flakes, icy blue crystals, mixed pastel flakes"><br><b>Your kind of snow.</b> Round flakes or six-armed crystals; white, icy blue, warm white or pastel; as see-through as you like.</td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="assets/feature-frost.png" width="560" alt="Feathery frost growing in from the top corner of the screen"><br><b>Frost on the glass.</b> Optional feathery frost in the top corners of the screen. It is drawn once, so it costs nothing while it sits there.</td>
+</tr>
+</table>
+
+- **Snow that piles up.** Flakes drift in the wind and settle above the taskbar in soft, wind-swept drifts, at the speed you choose.
 - **Santa.** Now and then his sleigh crosses the top of the screen, leaving a trail of sparkles. Or call him from the menu.
 - **Keyboard and RGB lighting (optional).** Devices that support Windows Dynamic Lighting can flicker with the fire, twinkle with the tree lights and flash gold when Santa passes. Off by default.
-- **Your kind of snow.** Round flakes or six-armed crystals, in white, icy blue, warm white or pastel, as see-through as you like.
-- **Sweep it away.** Swipe the mouse quickly sideways through the snow on the taskbar or on a window and it flies off; the gap fills up again with fresh snow.
 - **Stays out of your way.** Every click goes through to what's underneath. Decorations fade when your mouse is over them. Everything hides in games, full-screen videos, presentations and on the lock screen.
-
-<p align="center"><img src="assets/demo-fireplace.gif" width="480" alt="Close-up of the fireplace with a flickering fire and blinking bulbs next to the lit Christmas tree"></p>
 
 ## Light on resources
 
@@ -53,7 +62,8 @@ Measured on a laptop with a Core i7-14650HX and Intel UHD graphics, 2560×1600 a
 1. Download **Snowtop.exe** from the [latest release](https://github.com/C1H4N/Snowtop/releases/latest).
 2. Put it somewhere it can stay, for example `%LOCALAPPDATA%\Programs\Snowtop\`.
 3. Run it. A snowflake appears in the notification area (taskbar corner; it may be hidden under the **^** arrow).
-4. Optional: click the snowflake and turn on **Start with Windows**.
+
+From then on Snowtop starts with Windows. To stop that, click the snowflake and turn off **Start with Windows**.
 
 No admin rights, no installer. The first time, Windows may show a SmartScreen warning because the exe isn't code-signed yet: click **More info → Run anyway** (see the [FAQ](#faq) for how to verify the download).
 
@@ -62,6 +72,8 @@ Requirements: Windows 11, 64-bit. Windows 10 may work but isn't tested.
 ## Settings
 
 Click the snowflake in the notification area. Running `Snowtop.exe` again also opens the menu. **Win+Alt+S** pauses and resumes the snow from anywhere.
+
+<p align="center"><img src="assets/menu-en.png" width="560" alt="The Snowtop menu with the Snow look submenu open"></p>
 
 | Menu | Options |
 | --- | --- |
@@ -112,7 +124,7 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Snowtop", "HKCU:\Software\Snowtop"
 ## Privacy
 
 - **No network access, no telemetry, no update checks.** Snowtop never connects to anything. (The "About" menu item opens this page in your browser, only when you click it.)
-- It writes only to `HKCU\Software\Snowtop` (settings), the `Snowtop` value under `HKCU\...\CurrentVersion\Run` (only if you turn on Start with Windows) and `%LOCALAPPDATA%\Snowtop` (saved snow and a small status file for bug reports).
+- It writes only to `HKCU\Software\Snowtop` (settings), the `Snowtop` value under `HKCU\...\CurrentVersion\Run` (Start with Windows: on after the first start, off with one click in the menu) and `%LOCALAPPDATA%\Snowtop` (saved snow and a small status file for bug reports).
 - It reads where windows are, to put snow on them. It never reads what's inside a window or its title, and stores nothing about them.
 
 ## FAQ

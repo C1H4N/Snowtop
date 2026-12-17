@@ -16,17 +16,26 @@ arada bir de Noel Baba'nın kızağı ekranın üstünden geçer.
 
 ## Neler yapar
 
-- **Biriken kar.** Taneler rüzgârla savrulur, görev çubuğunun üstünde rüzgârın savurduğu yumuşak yığınlar oluşturur; asla düz bir şerit değil.
-- **Pencerelerin üstünde kar.** Büyütülmemiş her pencerenin üstünde birikir, küçük buz sarkıtları oluşur. Pencereyi sürükleyince kar da onunla gider; hızlı sürüklersen silkelenip düşer.
-- **Sıcak bir köşe.** Alevleri titreyen, kıvılcımlar savuran tuğla bir şömine, raf üstünde yanıp sönen ampuller, yıldızı parlayan ışıklı bir yılbaşı ağacı, göz kırpıp el sallayan bir kardan adam.
-- **Camda buzlanma.** İsteğe bağlı olarak ekranın üst köşelerinde tüy gibi kırağı; bir kez çizilir, dururken hiç kaynak harcamaz.
+<table>
+<tr>
+<td width="50%" valign="top"><img src="assets/feature-windows.gif" alt="Pencerenin üstündeki kar, pencere yavaşça sürüklenince onu takip ediyor, hızlı sürüklenince silkelenip düşüyor"><br><b>Pencerelerin üstünde kar.</b> Büyütülmemiş her pencerenin üstünde birikir, küçük buz sarkıtları oluşur. Pencereyi sürükleyince kar da onunla gider; hızlı sürüklersen silkelenip düşer.</td>
+<td width="50%" valign="top"><img src="assets/demo-fireplace.gif" alt="Alevleri titreyen şömine ve ışıkları yanıp sönen yılbaşı ağacı"><br><b>Sıcak bir köşe.</b> Alevleri titreyen, kıvılcımlar savuran tuğla bir şömine, raf üstünde yanıp sönen ampuller, yıldızı parlayan ışıklı bir ağaç ve göz kırpıp el sallayan bir kardan adam.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="assets/feature-sweep.gif" alt="Görev çubuğunun üstündeki karın içinden hızlıca geçen fare karı savuruyor"><br><b>Fareyle süpür.</b> Fareyi görev çubuğundaki ya da bir penceredeki karın içinden hızlıca yana doğru geçirince kar savrulur; boşluk yeni yağan karla dolar.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="assets/feature-look.png" alt="Yan yana üç stil: yuvarlak beyaz taneler, buz mavisi kristaller, karışık pastel taneler"><br><b>Sana göre kar.</b> Yuvarlak taneler ya da altı kollu kristaller; beyaz, buz mavisi, sıcak beyaz ya da pastel; dilediğin kadar saydam.</td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="assets/feature-frost.png" width="560" alt="Ekranın üst köşesinden içeri doğru büyüyen tüy biçimli kırağı"><br><b>Camda buzlanma.</b> İsteğe bağlı olarak ekranın üst köşelerinde tüy gibi kırağı. Bir kez çizilir, dururken hiç kaynak harcamaz.</td>
+</tr>
+</table>
+
+- **Biriken kar.** Taneler rüzgârla savrulur ve görev çubuğunun üstünde, seçtiğin hızda, rüzgârın savurduğu yumuşak yığınlar oluşturur.
 - **Noel Baba.** Arada bir kızağıyla ekranın üstünden geçer, arkasında parıltı izi bırakır. Menüden de çağırabilirsin.
 - **Klavye ve RGB ışıklar (isteğe bağlı).** Windows Dinamik Aydınlatma'yı destekleyen cihazlar ateşle titreyebilir, ağaç ışıklarıyla parıldayabilir, Noel Baba geçerken altın rengine dönebilir. Varsayılan olarak kapalı.
-- **Sana göre kar.** Yuvarlak taneler ya da altı kollu kristaller; beyaz, buz mavisi, sıcak beyaz ya da pastel; dilediğin kadar saydam.
-- **Fareyle süpür.** Fareyi görev çubuğundaki ya da bir penceredeki karın içinden hızlıca yana doğru geçirince kar savrulur; boşluk yeni yağan karla dolar.
 - **Yoluna çıkmaz.** Tıklamalar her zaman alttaki pencereye geçer. Fare süslerin üstüne gelince saydamlaşırlar. Oyunda, tam ekran videoda, sunumda ve kilit ekranında her şey gizlenir.
-
-<p align="center"><img src="assets/demo-fireplace.gif" width="480" alt="Alevleri titreyen şömine ve ışıkları yanıp sönen yılbaşı ağacının yakın görünümü"></p>
 
 ## Kaynak kullanımı
 
@@ -48,7 +57,8 @@ Core i7-14650HX ve Intel UHD grafikli bir dizüstünde, 2560×1600 %150, 30 kare
 1. [Son sürümden](https://github.com/C1H4N/Snowtop/releases/latest) **Snowtop.exe**'yi indir.
 2. Kalıcı bir yere koy, örneğin `%LOCALAPPDATA%\Programs\Snowtop\`.
 3. Çalıştır. Bildirim alanında (görev çubuğunun köşesi, **^** okunun altında olabilir) bir kar tanesi belirir.
-4. İstersen kar tanesine tıklayıp **Windows açılışında başlat**'ı aç.
+
+Bundan sonra Snowtop Windows açılışında başlar. İstemezsen kar tanesine tıklayıp **Windows açılışında başlat**'ı kapat.
 
 Yönetici izni ve kurulum gerekmez. İlk açılışta exe henüz imzalı olmadığı için Windows SmartScreen uyarısı çıkabilir: **Ek bilgi → Yine de çalıştır**'a tıkla (indirilen dosyayı nasıl doğrulayacağın [SSS](#sss)'de).
 
@@ -57,6 +67,8 @@ Gereksinim: Windows 11, 64 bit. Windows 10'da çalışabilir ama test edilmedi.
 ## Ayarlar
 
 Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırmak da menüyü açar. **Win+Alt+S** her yerden karı duraklatır ve devam ettirir.
+
+<p align="center"><img src="assets/menu-tr.png" width="520" alt="Kar görünümü alt menüsü açık Snowtop menüsü"></p>
 
 | Menü | Seçenekler |
 | --- | --- |
@@ -107,7 +119,7 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Snowtop", "HKCU:\Software\Snowtop"
 ## Gizlilik
 
 - **İnternete bağlanmaz, veri toplamaz, güncelleme denetlemez.** ("Snowtop hakkında" menüsü yalnızca tıkladığında bu sayfayı tarayıcında açar.)
-- Yalnızca şuralara yazar: `HKCU\Software\Snowtop` (ayarlar), `HKCU\...\CurrentVersion\Run` altında `Snowtop` değeri (yalnızca açılışta başlatmayı açarsan) ve `%LOCALAPPDATA%\Snowtop` (saklanan kar ve hata bildirimleri için küçük bir durum dosyası).
+- Yalnızca şuralara yazar: `HKCU\Software\Snowtop` (ayarlar), `HKCU\...\CurrentVersion\Run` altında `Snowtop` değeri (Windows açılışında başlatma: ilk çalıştırmadan sonra açık, menüden tek tıkla kapanır) ve `%LOCALAPPDATA%\Snowtop` (saklanan kar ve hata bildirimleri için küçük bir durum dosyası).
 - Kar koyabilmek için pencerelerin yerini okur. Pencerelerin içeriğini ya da başlığını okumaz, onlar hakkında hiçbir şey saklamaz.
 
 ## SSS

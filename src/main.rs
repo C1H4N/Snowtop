@@ -671,6 +671,20 @@ unsafe fn holidays_now() -> bool {
     in_holidays(t.wMonth, t.wDay)
 }
 
+/// Lower-case exe file name of a process.
+unsafe fn exe_of(pid: u32) -> Option<String> {
+    let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let mut buf = [0u16; 512];
+    let mut len = buf.len() as u32;
+    let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+    let _ = CloseHandle(h);
+    if !ok {
+        return None;
+    }
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    path.rsplit('\\').next().map(|n| n.to_lowercase())
+}
+
 /// The app in front, as a lower-case exe name. `None` while Snowtop's own menu is in front
 /// (keep the last answer); `Some(None)` for the desktop, the taskbar or an unknown window.
 unsafe fn foreground_app() -> Option<Option<String>> {
@@ -683,16 +697,22 @@ unsafe fn foreground_app() -> Option<Option<String>> {
     if pid == GetCurrentProcessId() {
         return None;
     }
-    let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return Some(None) };
-    let mut buf = [0u16; 512];
-    let mut len = buf.len() as u32;
-    let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
-    let _ = CloseHandle(h);
-    if !ok {
-        return Some(None);
+    let name = exe_of(pid);
+    if name.as_deref() == Some("applicationframehost.exe") {
+        // a Store app: its frame belongs to a shared host, the app itself owns a child window
+        let mut kids: Vec<HWND> = Vec::new();
+        let _ = EnumChildWindows(Some(fg), Some(window_cb), LPARAM(&mut kids as *mut _ as isize));
+        for k in kids {
+            let mut kpid = 0u32;
+            GetWindowThreadProcessId(k, Some(&mut kpid));
+            if kpid != 0 && kpid != pid {
+                if let Some(app) = exe_of(kpid) {
+                    return Some(Some(app));
+                }
+            }
+        }
     }
-    let path = String::from_utf16_lossy(&buf[..len as usize]);
-    Some(path.rsplit('\\').next().map(|n| n.to_lowercase()))
+    Some(name)
 }
 
 unsafe fn on_ac_power() -> bool {

@@ -1597,7 +1597,11 @@ impl Scene {
         self.deco_a += ((if over_deco { 0.12 } else { 1.0 }) - self.deco_a) * k;
         self.pile_a += ((if over_pile { 0.22 } else { 1.0 }) - self.pile_a) * k;
         let fs = self.frost.first().map(|_| (300.0 * s).min(self.w / 2.0).min(self.h / 2.0)).unwrap_or(0.0);
-        let over_frost = self.st.hover_fade && fs > 0.0 && cy >= 0.0 && cy <= fs && (cx <= fs || cx >= self.w - fs);
+        let over_frost = self.st.hover_fade
+            && fs > 0.0
+            && (0.0..=self.w).contains(&cx)
+            && (0.0..=fs).contains(&cy)
+            && (cx <= fs || cx >= self.w - fs);
         self.frost_a += ((if over_frost { 0.15 } else { 1.0 }) - self.frost_a) * k;
 
         // snowman blinks and waves
@@ -2362,7 +2366,8 @@ impl Scene {
     }
 }
 
-/// Displays other than the main one only get snow.
+/// Displays other than the main one get the snow and the frost, but not the fireplace, the
+/// tree, the snowman or Santa.
 fn mask(mut st: Settings, primary: bool) -> Settings {
     if !primary {
         st.fireplace = false;

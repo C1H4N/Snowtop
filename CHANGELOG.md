@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Starts with Windows by default on a fresh install; the welcome notice says how to turn it off. Existing settings, including a turned-off autostart, are kept.
+- Fixed: the "&" in "Keyboard & RGB lighting" now shows in the English menu.
+- `SNOWTOP_LANG=en` or `tr` picks the menu language, for testing translations.
+- README: a picture of every feature, and of the menu.
+
 ## 1.1.0
 
 - Snow look: round, crystal or mixed flakes; white, icy blue, warm white or pastel snow; transparency from none to 60 %.

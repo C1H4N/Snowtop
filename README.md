@@ -10,7 +10,7 @@ the tree lights blink, and every now and then Santa's sleigh flies across the sc
 
 [![CI](https://github.com/C1H4N/Snowtop/actions/workflows/ci.yml/badge.svg)](https://github.com/C1H4N/Snowtop/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/C1H4N/Snowtop)](https://github.com/C1H4N/Snowtop/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/C1H4N/Snowtop/total)](https://github.com/C1H4N/Snowtop/releases)
+[![Platform: Windows 11](https://img.shields.io/badge/platform-Windows%2011-0078D4)](#install)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 [**Download Snowtop.exe**](https://github.com/C1H4N/Snowtop/releases/latest) · [Türkçe](README.tr.md)

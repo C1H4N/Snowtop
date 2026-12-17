@@ -176,10 +176,16 @@ pub const TR: Text = Text {
 };
 
 /// Text for the current Windows display language (English unless a translation exists).
+/// The SNOWTOP_LANG environment variable (`en`, `tr`) overrides it, for testing translations.
 pub fn get() -> &'static Text {
     use std::sync::OnceLock;
     static PICK: OnceLock<&'static Text> = OnceLock::new();
     PICK.get_or_init(|| {
+        match std::env::var("SNOWTOP_LANG").map(|v| v.to_ascii_lowercase()).as_deref() {
+            Ok("en") => return &EN,
+            Ok("tr") => return &TR,
+            _ => {}
+        }
         let lang = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF;
         match lang {
             0x1F => &TR, // Turkish

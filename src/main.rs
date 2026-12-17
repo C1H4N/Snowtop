@@ -1058,7 +1058,7 @@ fn main() {
                 on_ac = on_ac_power();
                 idle = idle_secs();
                 let off_season = applied.season_only && !holidays_now();
-                if off_season && !season_told {
+                if off_season && !season_told && settings::season_notice_due(u32::from(GetLocalTime().wYear)) {
                     let t = lang::get();
                     tray_balloon(ctl, t.season_title, t.season_text);
                 }

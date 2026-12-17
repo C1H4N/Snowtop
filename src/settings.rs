@@ -309,6 +309,17 @@ fn write_all(vals: &[(&str, u32)]) {
 
 /// Reads the settings. Returns true on the very first run (nothing saved yet, nothing to
 /// migrate); the defaults are then saved so the next start is not a first run.
+/// The "waiting for December" notice is shown at most once a year. Returns true (and
+/// remembers it) the first time it is asked for in `year`.
+pub fn season_notice_due(year: u32) -> bool {
+    const NAME: &str = "SeasonNoticeYear";
+    if read_dword(KEY, NAME) == Some(year) {
+        return false;
+    }
+    write_all(&[(NAME, year)]);
+    true
+}
+
 pub fn hidden_apps() -> Vec<String> {
     HIDDEN_APPS.with(|c| c.borrow().clone())
 }

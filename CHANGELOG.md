@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Snow on the mouse pointer: rest the mouse for a moment and flakes settle on the pointer, on any pointer shape and size. Move it and the snow falls off.
+- Fast moves leave a little trail of snow dust, and a click throws up a small puff of snow.
+- Each pointer effect can be turned on or off on its own under **Mouse pointer** in the menu. All three are on by default.
+- Fixed: after a click on an always-on-top window, such as the taskbar, the snow could stay hidden behind it for up to two seconds.
+
 ## 1.2.0
 
 - Starts with Windows by default on a fresh install; the welcome notice says how to turn it off. Existing settings, including a turned-off autostart, are kept.

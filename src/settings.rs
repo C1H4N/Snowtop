@@ -56,6 +56,12 @@ pub struct Settings {
     pub season_only: bool,
     /// quick sideways mouse swipes push the snow off
     pub sweep: bool,
+    /// 0 white, 1 icy blue, 2 warm white, 3 pastel (falling flakes only)
+    pub snow_color: u32,
+    /// snow transparency: 0 none, 1 20 %, 2 40 %, 3 60 %
+    pub snow_opacity: u32,
+    /// 0 round, 1 crystal, 2 mixed
+    pub flake_shape: u32,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -86,9 +92,12 @@ pub const DEFAULT: Settings = Settings {
     hide_capture: false,
     season_only: false,
     sweep: true,
+    snow_color: 0,
+    snow_opacity: 0,
+    flake_shape: 0,
 };
 
-const N: usize = 27;
+const N: usize = 30;
 const NAMES: [&str; N] = [
     "Density",
     "FlakeSize",
@@ -117,6 +126,9 @@ const NAMES: [&str; N] = [
     "HideFromCapture",
     "SeasonOnly",
     "Sweep",
+    "SnowColor",
+    "SnowTransparency",
+    "FlakeShape",
 ];
 /// Value names of the earlier private build, same order (the settings after these are new).
 const OLD_NAMES: [&str; 22] = [
@@ -177,6 +189,9 @@ impl Settings {
             b(self.hide_capture),
             b(self.season_only),
             b(self.sweep),
+            self.snow_color,
+            self.snow_opacity,
+            self.flake_shape,
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -208,6 +223,9 @@ impl Settings {
             hide_capture: a[24] != 0,
             season_only: a[25] != 0,
             sweep: a[26] != 0,
+            snow_color: a[27].min(3),
+            snow_opacity: a[28].min(3),
+            flake_shape: a[29].min(2),
         }
     }
 }

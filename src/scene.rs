@@ -39,6 +39,18 @@ const G_BLUE: u32 = 0x7EC8FF;
 const G_WHITE: u32 = 0xFFF4DC;
 const G_FIRE: u32 = 0xFF6A1A;
 
+/// Falling-flake colours for the "Pastel" snow colour, one per depth layer.
+const PASTEL: [u32; 5] = [0xFFC8D8, 0xC9F2DC, 0xCFE3FF, 0xFFF0B8, 0xE2D4FF];
+
+/// Multiplies two colours channel by channel (white leaves `c` unchanged).
+fn mul_rgb(c: u32, t: u32) -> u32 {
+    if t == 0xFFFFFF {
+        return c;
+    }
+    let ch = |sh: u32| (((c >> sh) & 255) * ((t >> sh) & 255) / 255) << sh;
+    ch(16) | ch(8) | ch(0)
+}
+
 /// Bulb colours: (body, glow)
 const BULBS: [(u32, u32); 4] = [(0xE8473B, G_RED), (0xF4C24E, G_GOLD), (0x5DBB67, G_GREEN), (0x6FB4EA, G_BLUE)];
 
@@ -76,6 +88,8 @@ pub struct Painter<'a> {
     factory: &'a ID2D1Factory1,
     glows: &'a [(u32, ID2D1RadialGradientBrush)],
     amul: Cell<f32>,
+    /// every colour is multiplied by this (the snow colour setting); white leaves it unchanged
+    tint: Cell<u32>,
     ox: f32,
     oy: f32,
 }
@@ -89,10 +103,13 @@ impl<'a> Painter<'a> {
         ox: f32,
         oy: f32,
     ) -> Self {
-        Painter { ctx, brush, factory, glows, amul: Cell::new(1.0), ox, oy }
+        Painter { ctx, brush, factory, glows, amul: Cell::new(1.0), tint: Cell::new(0xFFFFFF), ox, oy }
+    }
+    fn set_tint(&self, c: u32) {
+        self.tint.set(c);
     }
     fn col(&self, c: u32, a: f32) {
-        let col = hex(c, a * self.amul.get());
+        let col = hex(mul_rgb(c, self.tint.get()), a * self.amul.get());
         unsafe { self.brush.SetColor(&col) }
     }
     fn circle(&self, x: f32, y: f32, r: f32, c: u32, a: f32) {
@@ -225,6 +242,8 @@ struct Flake {
     sw: f32,
     fr: f32,
     b: usize,
+    /// half the size of its sprite (round and crystal sprites differ)
+    half: f32,
     vis: IDCompositionVisual2,
 }
 
@@ -304,16 +323,17 @@ pub struct Scene {
     rng: Rng,
     t: f32,
 
-    far: IDCompositionVisual2,
-    capsv: IDCompositionVisual2,
+    far: IDCompositionVisual3,
+    capsv: IDCompositionVisual3,
     santav: IDCompositionVisual3,
     dustv: IDCompositionVisual2,
     decov: IDCompositionVisual3,
     snowv: IDCompositionVisual3,
     pilev: IDCompositionVisual3,
-    near: IDCompositionVisual2,
+    near: IDCompositionVisual3,
 
     sprites: Vec<Sprite>,
+    crystals: Vec<Sprite>,
     clump_sp: Option<Sprite>,
     dust_sp: Vec<Sprite>,
     flakes: Vec<Flake>,
@@ -386,14 +406,14 @@ impl Scene {
         let st = mask(st, primary);
         let mk = || comp.visual();
         let mk3 = || comp.visual3();
-        let far = mk()?;
-        let capsv = mk()?;
+        let far = mk3()?;
+        let capsv = mk3()?;
         let santav = mk3()?;
         let dustv = mk()?;
         let decov = mk3()?;
         let snowv = mk3()?;
         let pilev = mk3()?;
-        let near = mk()?;
+        let near = mk3()?;
         unsafe {
             for vis in [&far, &capsv] {
                 comp.root.AddVisual(vis, true, None::<&IDCompositionVisual>)?;
@@ -425,6 +445,7 @@ impl Scene {
             pilev,
             near,
             sprites: Vec::new(),
+            crystals: Vec::new(),
             clump_sp: None,
             dust_sp: Vec::new(),
             flakes: Vec::new(),
@@ -473,6 +494,7 @@ impl Scene {
             last_cursor: None,
         };
         sc.rebuild_all(comp);
+        sc.apply_opacity();
         Ok(sc)
     }
 
@@ -532,6 +554,26 @@ impl Scene {
         self.clear_caps();
     }
 
+    /// How see-through the snow is (the "transparency" setting).
+    fn snow_alpha(&self) -> f32 {
+        [1.0, 0.8, 0.6, 0.4][self.st.snow_opacity as usize]
+    }
+
+    /// Colour multiplier for the snow on the ground and on windows.
+    fn snow_tint(&self) -> u32 {
+        [0xFFFFFF, 0xD3E6FF, 0xFFEFD6, 0xFFFFFF][self.st.snow_color as usize]
+    }
+
+    fn apply_opacity(&mut self) {
+        let a = self.snow_alpha();
+        unsafe {
+            let _ = self.far.SetOpacity2(a);
+            let _ = self.near.SetOpacity2(a);
+            let _ = self.capsv.SetOpacity2(a);
+        }
+        self.pile_a_set = -1.0; // the pile combines it with the hover fade
+    }
+
     pub fn resize(&mut self, comp: &Comp, w: f32, h: f32, s: f32, ox: i32, oy: i32) {
         let saved = if self.st.save_snow { Some(self.dep.clone()) } else { None };
         self.w = w;
@@ -554,7 +596,11 @@ impl Scene {
         let n = mask(n, self.primary);
         let o = self.st;
         self.st = n;
-        if o.flake_size != n.flake_size || o.glow != n.glow {
+        if o.flake_size != n.flake_size
+            || o.glow != n.glow
+            || o.snow_color != n.snow_color
+            || o.flake_shape != n.flake_shape
+        {
             self.build_sprites(comp);
             self.build_flakes(comp);
         } else if o.density != n.density {
@@ -591,36 +637,86 @@ impl Scene {
         if o.santa != n.santa {
             self.santa_wait = self.santa_wait.min(self.santa_interval());
         }
+        if o.snow_color != n.snow_color {
+            // redraw the snow on the ground and on windows in the new colour
+            self.pile_t = 0.0;
+            for c in &mut self.caps {
+                c.dirty = true;
+            }
+        }
+        if o.snow_opacity != n.snow_opacity {
+            self.apply_opacity();
+        }
     }
 
     fn build_sprites(&mut self, comp: &Comp) {
         let s = self.s;
         let mul = [0.75, 1.0, 1.35][self.st.flake_size as usize];
+        let tint = self.snow_tint();
+        let pastel = self.st.snow_color == 3;
+        let color = |b: usize| if pastel { PASTEL[b % PASTEL.len()] } else { tint };
         let mut sprites = Vec::new();
         for b in 0..8 {
             let d = (b as f32 + 0.5) / 8.0;
             let r = (0.9 + 2.3 * d) * s * mul;
             let a = 0.45 + 0.5 * d;
+            let c = color(b);
             let half = (r * 1.5 + 1.6 * s).ceil();
             let sz = (half * 2.0) as u32;
             if let Ok(surf) = comp.surface(sz, sz) {
                 let _ = comp.draw(&surf, |p| {
                     p.circle(half + 0.6 * s, half + 0.8 * s, r, 0x5A6B80, a * 0.16);
                     if r > 2.4 * s {
-                        p.circle(half, half, r * 1.45, 0xFFFFFF, a * 0.2);
+                        p.circle(half, half, r * 1.45, c, a * 0.2);
                     }
-                    p.circle(half, half, r, 0xFFFFFF, a);
+                    p.circle(half, half, r, c, a);
                 });
                 sprites.push(Sprite { surf, half });
             }
         }
         self.sprites = sprites;
+        // six-armed crystals, only built when they are used
+        let mut crystals = Vec::new();
+        if self.st.flake_shape != 0 {
+            for b in 0..8 {
+                let d = (b as f32 + 0.5) / 8.0;
+                let rc = (0.9 + 2.3 * d) * s * mul * 2.2;
+                let a = 0.5 + 0.5 * d;
+                let c = color(b);
+                let half = (rc + 2.0 * s).ceil();
+                let sz = (half * 2.0) as u32;
+                let Ok(surf) = comp.surface(sz, sz) else { continue };
+                let w = (rc * 0.13).max(0.75 * s);
+                let rot = b as f32 * 0.37;
+                let _ = comp.draw(&surf, |p| {
+                    for (off, col, alpha) in [(0.7 * s, 0x5A6B80, a * 0.14), (0.0, c, a)] {
+                        let (cx, cy) = (half + off, half + off);
+                        for k in 0..6 {
+                            let ang = rot + k as f32 * PI / 3.0;
+                            let (dx, dy) = (ang.cos(), ang.sin());
+                            p.line(cx, cy, cx + dx * rc, cy + dy * rc, w, col, alpha);
+                            if rc > 3.5 * s {
+                                let (bx, by) = (cx + dx * rc * 0.55, cy + dy * rc * 0.55);
+                                for side in [-1.0f32, 1.0] {
+                                    let ba = ang + side * PI / 4.0;
+                                    let l = rc * 0.32;
+                                    p.line(bx, by, bx + ba.cos() * l, by + ba.sin() * l, w * 0.8, col, alpha);
+                                }
+                            }
+                        }
+                    }
+                    p.circle(half, half, w * 0.9, c, a);
+                });
+                crystals.push(Sprite { surf, half });
+            }
+        }
+        self.crystals = crystals;
         let r = 2.2 * s * mul;
         let half = (r * 1.4 + 1.6 * s).ceil();
         self.clump_sp = comp.surface((half * 2.0) as u32, (half * 2.0) as u32).ok().map(|surf| {
             let _ = comp.draw(&surf, |p| {
                 p.circle(half + 0.6 * s, half + 0.8 * s, r, 0x5A6B80, 0.18);
-                p.circle(half, half, r, 0xFFFFFF, 0.97);
+                p.circle(half, half, r, tint, 0.97);
             });
             Sprite { surf, half }
         });
@@ -663,12 +759,20 @@ impl Scene {
             let d = self.rng.f().powf(0.9);
             let b = ((d * 8.0) as usize).min(7);
             let Ok(vis) = comp.visual() else { continue };
+            let crystal = self.crystals.len() == 8
+                && match self.st.flake_shape {
+                    1 => true,
+                    2 => self.rng.f() < 0.4,
+                    _ => false,
+                };
+            let sp = if crystal { &self.crystals[b] } else { &self.sprites[b] };
+            let half = sp.half;
             unsafe {
-                let _ = vis.SetContent(&self.sprites[b].surf);
+                let _ = vis.SetContent(&sp.surf);
                 let parent = if b >= 4 { &self.near } else { &self.far };
                 let _ = parent.AddVisual(&vis, true, None::<&IDCompositionVisual>);
             }
-            let mut f = Flake { x: 0.0, y: 0.0, vy: 0.0, ph: 0.0, sw: 0.0, fr: 1.0, b, vis };
+            let mut f = Flake { x: 0.0, y: 0.0, vy: 0.0, ph: 0.0, sw: 0.0, fr: 1.0, b, half, vis };
             Self::reset_flake(&mut self.rng, &mut f, self.w, self.h, self.s, self.st.density, true);
             self.flakes.push(f);
         }
@@ -1145,6 +1249,7 @@ impl Scene {
         let cw = self.cw;
         let glow = self.st.glow;
         let t = self.t;
+        let tint = self.snow_tint();
         for c in &mut self.caps {
             c.since += dt;
             if !c.dirty || c.since < 0.1 {
@@ -1164,6 +1269,7 @@ impl Scene {
             let base = above + 1.5 * s; // just below the window's top edge
             let top_line = above;
             let _ = comp.draw(sf, |p| {
+                p.set_tint(tint);
                 for &(a, b) in &c.ivs {
                     let j0 = ((a / cw).floor().max(0.0)) as usize;
                     let j1 = ((b / cw).ceil() as usize).min(c.h.len().saturating_sub(1));
@@ -1465,7 +1571,7 @@ impl Scene {
         let rate = self.pile_rate();
         let rad = 70.0 * s;
         let span = w + 120.0 * s;
-        let Scene { flakes, caps, prof, dep, gmax, rng, sprites, snow_changed, swept, .. } = self;
+        let Scene { flakes, caps, prof, dep, gmax, rng, snow_changed, swept, .. } = self;
         for f in flakes.iter_mut() {
             let d = (f.b as f32 + 0.5) / 8.0;
             let mut x = f.x + (wind * (0.35 + 0.65 * d) + (t * f.fr + f.ph).sin() * f.sw) * dt;
@@ -1548,7 +1654,7 @@ impl Scene {
                 f.x = x;
                 f.y = y;
             }
-            let half = sprites.get(f.b).map(|sp| sp.half).unwrap_or(0.0);
+            let half = f.half;
             unsafe {
                 let _ = f.vis.SetOffsetX2(f.x - half);
                 let _ = f.vis.SetOffsetY2(f.y - half);
@@ -1615,7 +1721,7 @@ impl Scene {
                 self.deco_a_set = self.deco_a;
             }
             if (self.pile_a - self.pile_a_set).abs() > 0.01 {
-                let _ = self.pilev.SetOpacity2(self.pile_a);
+                let _ = self.pilev.SetOpacity2(self.pile_a * self.snow_alpha());
                 self.pile_a_set = self.pile_a;
             }
         }
@@ -1667,6 +1773,7 @@ impl Scene {
     }
 
     fn draw_pile(&self, p: &Painter) {
+        p.set_tint(self.snow_tint());
         let s = self.s;
         let bh = self.band_h;
         let n = self.prof.len();

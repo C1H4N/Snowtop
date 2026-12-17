@@ -21,6 +21,7 @@ arada bir de Noel Baba'nın kızağı ekranın üstünden geçer.
 - **Sıcak bir köşe.** Alevleri titreyen, kıvılcımlar savuran tuğla bir şömine, raf üstünde yanıp sönen ampuller, yıldızı parlayan ışıklı bir yılbaşı ağacı, göz kırpıp el sallayan bir kardan adam.
 - **Noel Baba.** Arada bir kızağıyla ekranın üstünden geçer, arkasında parıltı izi bırakır. Menüden de çağırabilirsin.
 - **Klavye ve RGB ışıklar (isteğe bağlı).** Windows Dinamik Aydınlatma'yı destekleyen cihazlar ateşle titreyebilir, ağaç ışıklarıyla parıldayabilir, Noel Baba geçerken altın rengine dönebilir. Varsayılan olarak kapalı.
+- **Sana göre kar.** Yuvarlak taneler ya da altı kollu kristaller; beyaz, buz mavisi, sıcak beyaz ya da pastel; dilediğin kadar saydam.
 - **Fareyle süpür.** Fareyi görev çubuğundaki ya da bir penceredeki karın içinden hızlıca yana doğru geçirince kar savrulur; boşluk yeni yağan karla dolar.
 - **Yoluna çıkmaz.** Tıklamalar her zaman alttaki pencereye geçer. Fare süslerin üstüne gelince saydamlaşırlar. Oyunda, tam ekran videoda, sunumda ve kilit ekranında her şey gizlenir.
 
@@ -59,6 +60,7 @@ Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırm
 | Menü | Seçenekler |
 | --- | --- |
 | Kar yağışı | kapalı / az / normal / yoğun / tipi, tane boyutu, rüzgâr |
+| Kar görünümü | yuvarlak / kristal / karışık taneler; beyaz / buz mavisi / sıcak beyaz / pastel; saydamlık yok / %20 / %40 / %60 |
 | Kar birikintisi | görev çubuğunun üstünde, pencerelerin üstünde, en yüksek seviye, birikme hızı (yavaş / normal / hızlı / çok hızlı), fareyle süpürülebilsin, kapatınca sakla, yavaşça erisin, temizle |
 | Süsler | şömine, yılbaşı ağacı, kardan adam, şömine solda / sağda, boyut, fare yaklaşınca saydamlaş |
 | Işıklar | parıltı / sırayla akan / dönüşümlü / sabit, parlama efekti |
@@ -145,7 +147,6 @@ cargo build --release
 - Yalnızca masaüstü modu: kar pencerelerin önüne değil arkasına yağsın.
 - Başka mevsimler: yağmur, sonbahar yaprakları, kiraz çiçekleri.
 - Fareyle kardan adam yapmak ya da kartopu atmak; arada bir birikintiyi temizleyen kar küreme aracı.
-- Karın rengi ve saydamlığı.
 
 Ayrıca: daha fazla menü dili ve test edilmiş ışıklı cihaz.
 

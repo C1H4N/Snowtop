@@ -309,6 +309,14 @@ unsafe fn show_menu(hwnd: HWND) {
     radio(snow, 120, s.wind, &t.wind);
     sub(m, t.snowfall, snow);
 
+    let look = CreatePopupMenu().unwrap_or_default();
+    radio(look, 130, s.flake_shape, &t.flake_shape);
+    sep(look);
+    radio(look, 140, s.snow_color, &t.snow_color);
+    sep(look);
+    radio(look, 150, s.snow_opacity, &t.snow_opacity);
+    sub(m, t.snow_look, look);
+
     let pile = CreatePopupMenu().unwrap_or_default();
     item(pile, 200, t.pile_taskbar, s.ground);
     item(pile, 201, t.pile_windows, s.caps);
@@ -414,6 +422,9 @@ fn on_cmd(id: u32) {
         100..=104 => s.density = id - 100,
         110..=112 => s.flake_size = id - 110,
         120..=122 => s.wind = id - 120,
+        130..=132 => s.flake_shape = id - 130,
+        140..=143 => s.snow_color = id - 140,
+        150..=153 => s.snow_opacity = id - 150,
         200 => s.ground = !s.ground,
         201 => s.caps = !s.caps,
         210..=213 => s.pile_max = id - 210,

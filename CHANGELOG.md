@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- Snow look: round, crystal or mixed flakes; white, icy blue, warm white or pastel snow; transparency from none to 60 %.
+
 ## 1.0.0
 
 First public release.

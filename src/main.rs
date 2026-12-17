@@ -872,6 +872,11 @@ fn main() {
             set_flags(|f| f.summon = true);
         }
         let first_run = settings::load();
+        if first_run {
+            // a fresh install starts with Windows from now on; the welcome notice says so and
+            // the menu turns it off
+            settings::set_autostart(true);
+        }
         if has(&["--autostart", "--kur"]) {
             settings::set_autostart(true);
         }

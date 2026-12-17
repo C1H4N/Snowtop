@@ -114,8 +114,8 @@ pub const EN: Text = Text {
     quit: "Quit",
     quit_remove: "Remove from startup and quit",
     welcome_title: "Snowtop is running",
-    welcome: "Click the snowflake in the taskbar corner for settings (it may be under the ^ arrow). \
-              You can turn on \"Start with Windows\" there.",
+    welcome: "Snowtop now starts with Windows. Click the snowflake in the taskbar corner for settings \
+              (it may be under the ^ arrow); you can turn off \"Start with Windows\" there.",
 };
 
 pub const TR: Text = Text {
@@ -171,8 +171,8 @@ pub const TR: Text = Text {
     quit: "Kapat",
     quit_remove: "Başlangıçtan kaldır ve kapat",
     welcome_title: "Snowtop çalışıyor",
-    welcome: "Ayarlar için görev çubuğunun köşesindeki kar tanesine tıkla (^ okunun altında olabilir). \
-              \"Windows açılışında başlat\" seçeneği de orada.",
+    welcome: "Snowtop artık Windows açılışında başlayacak. Ayarlar için görev çubuğunun köşesindeki kar \
+              tanesine tıkla (^ okunun altında olabilir); \"Windows açılışında başlat\" seçeneğini oradan kapatabilirsin.",
 };
 
 /// Text for the current Windows display language (English unless a translation exists).

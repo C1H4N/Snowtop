@@ -274,20 +274,25 @@ unsafe fn tray_remove(hwnd: HWND) {
 
 // ---------- Settings menu ----------
 
+/// Menu text: Windows reads "&" as the shortcut-letter marker, so a literal one is doubled.
+fn menu_text(text: &str) -> Vec<u16> {
+    wide(&text.replace('&', "&&"))
+}
+
 unsafe fn item(m: HMENU, id: u32, text: &str, checked: bool) {
-    let t = wide(text);
+    let t = menu_text(text);
     let f = MF_STRING | if checked { MF_CHECKED } else { MF_UNCHECKED };
     let _ = AppendMenuW(m, f, id as usize, PCWSTR(t.as_ptr()));
 }
 unsafe fn item_off(m: HMENU, text: &str) {
-    let t = wide(text);
+    let t = menu_text(text);
     let _ = AppendMenuW(m, MF_STRING | MF_GRAYED, 0, PCWSTR(t.as_ptr()));
 }
 unsafe fn sep(m: HMENU) {
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
 }
 unsafe fn sub(m: HMENU, text: &str, child: HMENU) {
-    let t = wide(text);
+    let t = menu_text(text);
     let _ = AppendMenuW(m, MF_POPUP, child.0 as usize, PCWSTR(t.as_ptr()));
 }
 unsafe fn radio(m: HMENU, base: u32, cur: u32, names: &[&str]) {

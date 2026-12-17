@@ -4,6 +4,10 @@
 
 - Snow look: round, crystal or mixed flakes; white, icy blue, warm white or pastel snow; transparency from none to 60 %.
 - Frost in the top corners of the screen (Decorations menu, off by default).
+- Fixed: after a pause, the lock screen or a hidden display, the first mouse move no longer sweeps a long stretch of snow.
+- Fixed: hiding the snow for one Store app no longer hides it for every Store app.
+- Fixed: the "waiting for December" notice shows once a year instead of at every sign-in.
+- Release checksums (SHA256SUMS.txt) use LF line endings, so `sha256sum -c` works on Linux and WSL too.
 
 ## 1.0.0
 

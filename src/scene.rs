@@ -1159,41 +1159,19 @@ impl Scene {
 
     fn rescan(&mut self, comp: &Comp, own: windows::Win32::Foundation::HWND) {
         let s = self.s;
-        let wins: Vec<WinRect> = winscan::scan(own, self.ox, self.oy, 160.0 * s, 100.0 * s);
+        let wins: Vec<WinRect> = winscan::scan(own, self.ox, self.oy, self.w, self.h, 160.0 * s, 100.0 * s);
         for c in &mut self.caps {
             c.seen = false;
         }
         let cmax = self.cmax();
         for (i, w) in wins.iter().enumerate() {
-            if w.maximized || w.t < 6.0 * s || w.t > self.h - 40.0 * s || w.r < 0.0 || w.l > self.w {
+            // menus and popups only hide the snow of the windows behind them
+            if !w.surface || w.maximized || w.t < 6.0 * s || w.t > self.h - 40.0 * s || w.r < 0.0 || w.l > self.w {
                 continue;
             }
             let width = w.r - w.l;
-            // remove the parts covered by windows above
-            let mut ivs: Vec<(f32, f32)> = vec![(w.l.max(0.0), w.r.min(self.w))];
-            for o in &wins[..i] {
-                if o.t <= w.t + 2.0 && o.b > w.t - cmax - 3.0 * s {
-                    let mut next = Vec::with_capacity(ivs.len() + 1);
-                    for &(a, b) in &ivs {
-                        if o.r <= a || o.l >= b {
-                            next.push((a, b));
-                        } else {
-                            if o.l > a {
-                                next.push((a, o.l));
-                            }
-                            if o.r < b {
-                                next.push((o.r, b));
-                            }
-                        }
-                    }
-                    ivs = next;
-                    if ivs.is_empty() {
-                        break;
-                    }
-                }
-            }
-            let ivs: Vec<(f32, f32)> =
-                ivs.into_iter().filter(|(a, b)| b - a > 6.0 * s).map(|(a, b)| (a - w.l, b - w.l)).collect();
+            // the parts of its top edge that no window or menu above hides
+            let ivs = winscan::visible_top(&wins, i, self.w, cmax + 3.0 * s, 6.0 * s);
             let idx = match self.caps.iter().position(|c| c.id == w.id) {
                 Some(k) => k,
                 None => {

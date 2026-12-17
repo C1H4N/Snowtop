@@ -331,6 +331,10 @@ pub struct Scene {
     snowv: IDCompositionVisual3,
     pilev: IDCompositionVisual3,
     near: IDCompositionVisual3,
+    /// frost in the top corners: (visual, surface), drawn once
+    frost: Vec<(IDCompositionVisual3, IDCompositionSurface)>,
+    frost_a: f32,
+    frost_a_set: f32,
 
     sprites: Vec<Sprite>,
     crystals: Vec<Sprite>,
@@ -444,6 +448,9 @@ impl Scene {
             snowv,
             pilev,
             near,
+            frost: Vec::new(),
+            frost_a: 1.0,
+            frost_a_set: -1.0,
             sprites: Vec::new(),
             crystals: Vec::new(),
             clump_sp: None,
@@ -552,6 +559,7 @@ impl Scene {
         self.layout_deco(comp);
         self.init_ground(comp);
         self.clear_caps();
+        self.layout_frost(comp);
     }
 
     /// How see-through the snow is (the "transparency" setting).
@@ -572,6 +580,39 @@ impl Scene {
             let _ = self.capsv.SetOpacity2(a);
         }
         self.pile_a_set = -1.0; // the pile combines it with the hover fade
+    }
+
+    /// Frost on the glass in the two top corners. Drawn once; costs nothing per frame.
+    fn layout_frost(&mut self, comp: &Comp) {
+        unsafe {
+            for (v, _) in self.frost.drain(..) {
+                let _ = comp.root.RemoveVisual(&v);
+            }
+        }
+        if !self.st.frost {
+            return;
+        }
+        let s = self.s;
+        let glow = self.st.glow;
+        let size = (300.0 * s).min(self.w / 2.0).min(self.h / 2.0).round().max(1.0);
+        for (right, seed) in [(false, 0x0F20_57A1u64), (true, 0x0F20_57B2u64)] {
+            let (Ok(v), Ok(sf)) = (comp.visual3(), comp.surface(size as u32, size as u32)) else { continue };
+            let _ = comp.draw(&sf, |p| {
+                if right {
+                    p.tf(aff(-1.0, 0.0, 0.0, 1.0, size, 0.0)); // mirrored for the right corner
+                }
+                draw_frost(p, size, s, seed, glow);
+            });
+            unsafe {
+                let _ = v.SetContent(&sf);
+                let _ = v.SetOffsetX2(if right { self.w - size } else { 0.0 });
+                let _ = v.SetOffsetY2(0.0);
+                let _ = comp.root.AddVisual(&v, true, None::<&IDCompositionVisual>);
+                // on top
+            }
+            self.frost.push((v, sf));
+        }
+        self.frost_a_set = -1.0;
     }
 
     pub fn resize(&mut self, comp: &Comp, w: f32, h: f32, s: f32, ox: i32, oy: i32) {
@@ -646,6 +687,9 @@ impl Scene {
         }
         if o.snow_opacity != n.snow_opacity {
             self.apply_opacity();
+        }
+        if o.frost != n.frost || (n.frost && o.glow != n.glow) {
+            self.layout_frost(comp);
         }
     }
 
@@ -1539,6 +1583,9 @@ impl Scene {
         let k = (dt * 6.0).min(1.0);
         self.deco_a += ((if over_deco { 0.12 } else { 1.0 }) - self.deco_a) * k;
         self.pile_a += ((if over_pile { 0.22 } else { 1.0 }) - self.pile_a) * k;
+        let fs = self.frost.first().map(|_| (300.0 * s).min(self.w / 2.0).min(self.h / 2.0)).unwrap_or(0.0);
+        let over_frost = self.st.hover_fade && fs > 0.0 && cy >= 0.0 && cy <= fs && (cx <= fs || cx >= self.w - fs);
+        self.frost_a += ((if over_frost { 0.15 } else { 1.0 }) - self.frost_a) * k;
 
         // snowman blinks and waves
         self.blink_wait -= dt;
@@ -1723,6 +1770,12 @@ impl Scene {
             if (self.pile_a - self.pile_a_set).abs() > 0.01 {
                 let _ = self.pilev.SetOpacity2(self.pile_a * self.snow_alpha());
                 self.pile_a_set = self.pile_a;
+            }
+            if (self.frost_a - self.frost_a_set).abs() > 0.01 {
+                for (v, _) in &self.frost {
+                    let _ = v.SetOpacity2(self.frost_a);
+                }
+                self.frost_a_set = self.frost_a;
             }
         }
         if self.st.caps {
@@ -2317,6 +2370,68 @@ fn taper(h: &mut [f32], cap_max: f32) {
     let n = h.len();
     for (i, v) in h.iter_mut().enumerate() {
         *v = v.min(cap_max * edge_factor(i, n));
+    }
+}
+
+/// Frost on the glass in a screen corner: a thin crust of tiny needles right in the corner and
+/// feather-like ice ferns growing in from the edges, fading towards the middle of the screen.
+/// The corner is at (0, 0); the screen is towards +x and +y. Deterministic for a given seed.
+fn draw_frost(p: &Painter, size: f32, s: f32, seed: u64, glow: bool) {
+    let mut rng = Rng::new(seed);
+    if glow {
+        p.glow(0.0, 0.0, size * 0.85, size * 0.85, G_BLUE, 0.16);
+    }
+    // crust
+    let crust = size * 0.3;
+    for _ in 0..280 {
+        let r = crust * rng.f().powf(0.7);
+        let a = rng.range(0.0, PI / 2.0);
+        let (x, y) = (r * a.cos(), r * a.sin());
+        let na = rng.range(0.0, 2.0 * PI);
+        let l = rng.range(2.0, 6.0) * s;
+        let alpha = 0.1 + 0.45 * (1.0 - r / crust);
+        p.line(x, y, x + na.cos() * l, y + na.sin() * l, 0.7 * s, 0xF2F8FF, alpha);
+    }
+    // feathers
+    for i in 0..22 {
+        let u = rng.f().powf(1.3) * size * 0.9;
+        let (x0, y0) = if i % 2 == 0 { (u, 0.0) } else { (0.0, u) };
+        let ang = PI * 0.25 + rng.range(-0.7, 0.7);
+        let len = size * rng.range(0.18, 0.42) * (1.0 - 0.6 * u / size);
+        frost_feather(p, &mut rng, (x0, y0), ang, len, s, size, 1);
+    }
+    for _ in 0..45 {
+        let r = size * 0.8 * rng.f().powf(1.4);
+        let a = rng.range(0.0, PI / 2.0);
+        p.circle(r * a.cos(), r * a.sin(), rng.range(0.5, 1.3) * s, 0xFFFFFF, 0.55 * (1.0 - r / size));
+    }
+}
+
+/// One ice feather: a fine stem with short needles on both sides, shorter towards the tip,
+/// and now and then a smaller feather branching off.
+#[allow(clippy::too_many_arguments)]
+fn frost_feather(p: &Painter, rng: &mut Rng, from: (f32, f32), ang: f32, len: f32, s: f32, size: f32, depth: u32) {
+    let seg = 3.0 * s;
+    let n = (len / seg).max(1.0) as usize;
+    let (mut x, mut y, mut a) = (from.0, from.1, ang);
+    for i in 0..n {
+        a += rng.range(-0.06, 0.06);
+        let (nx, ny) = (x + a.cos() * seg, y + a.sin() * seg);
+        let d = ((nx * nx + ny * ny).sqrt() / size).min(1.0);
+        let alpha = 0.7 * (1.0 - d).powf(1.2);
+        let t = i as f32 / n as f32;
+        p.line(x, y, nx, ny, (1.1 - 0.6 * t) * s, 0xEEF7FF, alpha);
+        let needle = (1.0 - t) * len * 0.16 + 1.5 * s;
+        for side in [-1.0f32, 1.0] {
+            let na = a + side * PI / 3.2;
+            p.line(nx, ny, nx + na.cos() * needle, ny + na.sin() * needle, 0.6 * s, 0xEEF7FF, alpha * 0.8);
+        }
+        if depth > 0 && i % 6 == 3 && t < 0.7 {
+            let side = if rng.f() < 0.5 { 1.0 } else { -1.0 };
+            frost_feather(p, rng, (nx, ny), a + side * PI / 3.0, len * (1.0 - t) * 0.45, s, size, depth - 1);
+        }
+        x = nx;
+        y = ny;
     }
 }
 

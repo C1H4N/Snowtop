@@ -341,6 +341,8 @@ unsafe fn show_menu(hwnd: HWND) {
     sep(deco);
     radio(deco, 320, s.deco_size, &t.deco_size);
     sep(deco);
+    item(deco, 335, t.frost, s.frost);
+    sep(deco);
     item(deco, 330, t.hover_fade, s.hover_fade);
     sub(m, t.decorations, deco);
 
@@ -439,6 +441,7 @@ fn on_cmd(id: u32) {
         310..=311 => s.side = id - 310,
         320..=322 => s.deco_size = id - 320,
         330 => s.hover_fade = !s.hover_fade,
+        335 => s.frost = !s.frost,
         400..=403 => s.lights = id - 400,
         410 => s.glow = !s.glow,
         500..=503 => s.santa = id - 500,

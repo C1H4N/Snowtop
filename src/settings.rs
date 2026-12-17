@@ -62,6 +62,8 @@ pub struct Settings {
     pub snow_opacity: u32,
     /// 0 round, 1 crystal, 2 mixed
     pub flake_shape: u32,
+    /// frost in the top corners of the screen
+    pub frost: bool,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -95,9 +97,10 @@ pub const DEFAULT: Settings = Settings {
     snow_color: 0,
     snow_opacity: 0,
     flake_shape: 0,
+    frost: false,
 };
 
-const N: usize = 30;
+const N: usize = 31;
 const NAMES: [&str; N] = [
     "Density",
     "FlakeSize",
@@ -129,6 +132,7 @@ const NAMES: [&str; N] = [
     "SnowColor",
     "SnowTransparency",
     "FlakeShape",
+    "Frost",
 ];
 /// Value names of the earlier private build, same order (the settings after these are new).
 const OLD_NAMES: [&str; 22] = [
@@ -192,6 +196,7 @@ impl Settings {
             self.snow_color,
             self.snow_opacity,
             self.flake_shape,
+            b(self.frost),
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -226,6 +231,7 @@ impl Settings {
             snow_color: a[27].min(3),
             snow_opacity: a[28].min(3),
             flake_shape: a[29].min(2),
+            frost: a[30] != 0,
         }
     }
 }

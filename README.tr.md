@@ -19,6 +19,7 @@ arada bir de Noel Baba'nın kızağı ekranın üstünden geçer.
 - **Biriken kar.** Taneler rüzgârla savrulur, görev çubuğunun üstünde rüzgârın savurduğu yumuşak yığınlar oluşturur; asla düz bir şerit değil.
 - **Pencerelerin üstünde kar.** Büyütülmemiş her pencerenin üstünde birikir, küçük buz sarkıtları oluşur. Pencereyi sürükleyince kar da onunla gider; hızlı sürüklersen silkelenip düşer.
 - **Sıcak bir köşe.** Alevleri titreyen, kıvılcımlar savuran tuğla bir şömine, raf üstünde yanıp sönen ampuller, yıldızı parlayan ışıklı bir yılbaşı ağacı, göz kırpıp el sallayan bir kardan adam.
+- **Camda buzlanma.** İsteğe bağlı olarak ekranın üst köşelerinde tüy gibi kırağı; bir kez çizilir, dururken hiç kaynak harcamaz.
 - **Noel Baba.** Arada bir kızağıyla ekranın üstünden geçer, arkasında parıltı izi bırakır. Menüden de çağırabilirsin.
 - **Klavye ve RGB ışıklar (isteğe bağlı).** Windows Dinamik Aydınlatma'yı destekleyen cihazlar ateşle titreyebilir, ağaç ışıklarıyla parıldayabilir, Noel Baba geçerken altın rengine dönebilir. Varsayılan olarak kapalı.
 - **Sana göre kar.** Yuvarlak taneler ya da altı kollu kristaller; beyaz, buz mavisi, sıcak beyaz ya da pastel; dilediğin kadar saydam.
@@ -62,7 +63,7 @@ Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırm
 | Kar yağışı | kapalı / az / normal / yoğun / tipi, tane boyutu, rüzgâr |
 | Kar görünümü | yuvarlak / kristal / karışık taneler; beyaz / buz mavisi / sıcak beyaz / pastel; saydamlık yok / %20 / %40 / %60 |
 | Kar birikintisi | görev çubuğunun üstünde, pencerelerin üstünde, en yüksek seviye, birikme hızı (yavaş / normal / hızlı / çok hızlı), fareyle süpürülebilsin, kapatınca sakla, yavaşça erisin, temizle |
-| Süsler | şömine, yılbaşı ağacı, kardan adam, şömine solda / sağda, boyut, fare yaklaşınca saydamlaş |
+| Süsler | şömine, yılbaşı ağacı, kardan adam, köşelerde buzlanma, şömine solda / sağda, boyut, fare yaklaşınca saydamlaş |
 | Işıklar | parıltı / sırayla akan / dönüşümlü / sabit, parlama efekti |
 | Noel Baba | kapalı / seyrek / normal / sık, şimdi çağır |
 | Klavye ve RGB ışıklar | kapalı / sahneyle uyumlu / şömine ateşi / Noel ışıkları / kar, parlaklık (cihaz yoksa gri) |

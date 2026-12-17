@@ -3,6 +3,7 @@
 ## 1.1.0
 
 - Snow look: round, crystal or mixed flakes; white, icy blue, warm white or pastel snow; transparency from none to 60 %.
+- Frost in the top corners of the screen (Decorations menu, off by default).
 
 ## 1.0.0
 

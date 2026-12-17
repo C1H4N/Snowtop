@@ -24,6 +24,7 @@ the tree lights blink, and every now and then Santa's sleigh flies across the sc
 - **Snow that piles up.** Flakes drift in the wind and settle above the taskbar in soft, wind-swept drifts, never a flat strip.
 - **Snow on your windows.** It gathers on top of every window that isn't maximized, grows little icicles, follows the window when you drag it, and shakes off when you drag fast.
 - **A warm corner.** A brick fireplace with a flickering fire and rising embers, blinking bulbs on the mantel, a lit Christmas tree with a glowing star, and a snowman who blinks and waves.
+- **Frost on the glass.** Optional feathery frost in the top corners of the screen, drawn once so it costs nothing while it sits there.
 - **Santa.** Now and then his sleigh crosses the top of the screen, leaving a trail of sparkles. Or call him from the menu.
 - **Keyboard and RGB lighting (optional).** Devices that support Windows Dynamic Lighting can flicker with the fire, twinkle with the tree lights and flash gold when Santa passes. Off by default.
 - **Your kind of snow.** Round flakes or six-armed crystals, in white, icy blue, warm white or pastel, as see-through as you like.
@@ -67,7 +68,7 @@ Click the snowflake in the notification area. Running `Snowtop.exe` again also o
 | Snowfall | off / light / normal / heavy / blizzard, flake size, wind |
 | Snow look | round / crystal / mixed flakes; white / icy blue / warm white / pastel; transparency none / 20 / 40 / 60 % |
 | Snow pile | on the taskbar, on top of windows, maximum height, how fast it piles up (slowly / normally / fast / very fast), sweep it away with the mouse, keep the snow after closing, melt slowly, clear the snow |
-| Decorations | fireplace, Christmas tree, snowman, fireplace left or right, size, fade under the mouse |
+| Decorations | fireplace, Christmas tree, snowman, frost in the corners, fireplace left or right, size, fade under the mouse |
 | Lights | twinkle / chase / alternate / steady, glow |
 | Santa | off / rarely / sometimes / often, call Santa now |
 | Keyboard & RGB lighting | off / match the scene / fireplace / Christmas lights / snow, brightness (greyed out when no device is found) |

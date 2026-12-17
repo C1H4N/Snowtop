@@ -56,7 +56,7 @@ pub struct Settings {
     pub season_only: bool,
     /// quick sideways mouse swipes push the snow off
     pub sweep: bool,
-    /// 0 white, 1 icy blue, 2 warm white, 3 pastel (falling flakes only)
+    /// 0 white, 1 icy blue, 2 warm white (these tint all the snow), 3 pastel (falling flakes only)
     pub snow_color: u32,
     /// snow transparency: 0 none, 1 20 %, 2 40 %, 3 60 %
     pub snow_opacity: u32,
@@ -307,8 +307,6 @@ fn write_all(vals: &[(&str, u32)]) {
     }
 }
 
-/// Reads the settings. Returns true on the very first run (nothing saved yet, nothing to
-/// migrate); the defaults are then saved so the next start is not a first run.
 /// The "waiting for December" notice is shown at most once a year. Returns true (and
 /// remembers it) the first time it is asked for in `year`.
 pub fn season_notice_due(year: u32) -> bool {
@@ -350,6 +348,8 @@ pub fn set_hidden_apps(apps: Vec<String>) {
     }
 }
 
+/// Reads the settings. Returns true on the very first run (nothing saved yet, nothing to
+/// migrate); the defaults are then saved so the next start is not a first run.
 pub fn load() -> bool {
     let apps = read_sz(KEY, HIDDEN_APPS_VALUE).unwrap_or_default();
     HIDDEN_APPS.with(|c| {

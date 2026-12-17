@@ -33,6 +33,10 @@ the tree lights blink, and every now and then Santa's sleigh flies across the sc
 <td colspan="2"><img src="assets/feature-look.png" alt="Three styles side by side: round white flakes, icy blue crystals, mixed pastel flakes"><br><b>Your kind of snow.</b> Round flakes or six-armed crystals; white, icy blue, warm white or pastel; as see-through as you like.</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><img src="assets/feature-pointer-snow.png" alt="Close-up: a little heap of snow on the tip of the arrow pointer and on top of the text cursor"><br><b>Snow on your mouse pointer.</b> Leave the mouse still for a moment and snowflakes settle on the pointer, whatever its shape or size. Move it and the snow falls off.</td>
+<td width="50%" valign="top"><img src="assets/feature-pointer.gif" alt="The pointer shakes off its snow, leaves a trail of snow dust when moved fast, and throws up a puff of snow when clicking"><br><b>Snow dust and click puffs.</b> A fast move leaves a little trail of snow dust that fades in half a second, and a click throws up a small puff of snow. Each pointer effect can be turned off on its own.</td>
+</tr>
+<tr>
 <td colspan="2" align="center"><img src="assets/feature-frost.png" width="560" alt="Feathery frost growing in from the top corner of the screen"><br><b>Frost on the glass.</b> Optional feathery frost in the top corners of the screen. It is drawn once, so it costs nothing while it sits there.</td>
 </tr>
 </table>
@@ -80,6 +84,7 @@ Click the snowflake in the notification area. Running `Snowtop.exe` again also o
 | Snowfall | off / light / normal / heavy / blizzard, flake size, wind |
 | Snow look | round / crystal / mixed flakes; white / icy blue / warm white / pastel; transparency none / 20 / 40 / 60 % |
 | Snow pile | on the taskbar, on top of windows, maximum height, how fast it piles up (slowly / normally / fast / very fast), sweep it away with the mouse, keep the snow after closing, melt slowly, clear the snow |
+| Mouse pointer | snow settles on the resting pointer, snow dust behind fast moves, snow puff on click |
 | Decorations | fireplace, Christmas tree, snowman, frost in the corners, fireplace left or right, size, fade under the mouse |
 | Lights | twinkle / chase / alternate / steady, glow |
 | Santa | off / rarely / sometimes / often, call Santa now |
@@ -126,6 +131,7 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Snowtop", "HKCU:\Software\Snowtop"
 - **No network access, no telemetry, no update checks.** Snowtop never connects to anything. (The "About" menu item opens this page in your browser, only when you click it.)
 - It writes only to `HKCU\Software\Snowtop` (settings), the `Snowtop` value under `HKCU\...\CurrentVersion\Run` (Start with Windows: on after the first start, off with one click in the menu) and `%LOCALAPPDATA%\Snowtop` (saved snow and a small status file for bug reports).
 - It reads where windows are, to put snow on them. It never reads what's inside a window or its title, and stores nothing about them.
+- For the pointer effects it reads the mouse pointer's position and shape and whether the main mouse button is down. It doesn't read the keyboard, and stores or sends nothing about your mouse.
 
 ## FAQ
 

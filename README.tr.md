@@ -28,6 +28,10 @@ arada bir de Noel Baba'nın kızağı ekranın üstünden geçer.
 <td colspan="2"><img src="assets/feature-look.png" alt="Yan yana üç stil: yuvarlak beyaz taneler, buz mavisi kristaller, karışık pastel taneler"><br><b>Sana göre kar.</b> Yuvarlak taneler ya da altı kollu kristaller; beyaz, buz mavisi, sıcak beyaz ya da pastel; dilediğin kadar saydam.</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><img src="assets/feature-pointer-snow.png" alt="Yakın çekim: ok imlecinin ucunda ve yazı imlecinin üstünde küçük kar yığınları"><br><b>Fare imlecinde kar.</b> Fareyi biraz kıpırdatmadan bırakınca taneler imlecin üstüne konar; imlecin biçimi ve boyutu ne olursa olsun. Fareyi oynatınca kar dökülür.</td>
+<td width="50%" valign="top"><img src="assets/feature-pointer.gif" alt="İmleç karını silkeliyor, hızlı hareket edince arkasında kar tozu bırakıyor, tıklayınca kar serpiyor"><br><b>Kar tozu ve tıklama serpintisi.</b> Hızlı hareket arkada yarım saniyede sönen ince bir kar tozu izi bırakır, tıklama da küçük bir kar serpintisi çıkarır. İmleç efektlerinin her biri ayrı ayrı kapatılabilir.</td>
+</tr>
+<tr>
 <td colspan="2" align="center"><img src="assets/feature-frost.png" width="560" alt="Ekranın üst köşesinden içeri doğru büyüyen tüy biçimli kırağı"><br><b>Camda buzlanma.</b> İsteğe bağlı olarak ekranın üst köşelerinde tüy gibi kırağı. Bir kez çizilir, dururken hiç kaynak harcamaz.</td>
 </tr>
 </table>
@@ -75,6 +79,7 @@ Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırm
 | Kar yağışı | kapalı / az / normal / yoğun / tipi, tane boyutu, rüzgâr |
 | Kar görünümü | yuvarlak / kristal / karışık taneler; beyaz / buz mavisi / sıcak beyaz / pastel; saydamlık yok / %20 / %40 / %60 |
 | Kar birikintisi | görev çubuğunun üstünde, pencerelerin üstünde, en yüksek seviye, birikme hızı (yavaş / normal / hızlı / çok hızlı), fareyle süpürülebilsin, kapatınca sakla, yavaşça erisin, temizle |
+| Fare imleci | duran imlecin üstünde kar birikir, hızlı harekette kar tozu izi, tıklayınca kar serpintisi |
 | Süsler | şömine, yılbaşı ağacı, kardan adam, köşelerde buzlanma, şömine solda / sağda, boyut, fare yaklaşınca saydamlaş |
 | Işıklar | parıltı / sırayla akan / dönüşümlü / sabit, parlama efekti |
 | Noel Baba | kapalı / seyrek / normal / sık, şimdi çağır |
@@ -121,6 +126,7 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Snowtop", "HKCU:\Software\Snowtop"
 - **İnternete bağlanmaz, veri toplamaz, güncelleme denetlemez.** ("Snowtop hakkında" menüsü yalnızca tıkladığında bu sayfayı tarayıcında açar.)
 - Yalnızca şuralara yazar: `HKCU\Software\Snowtop` (ayarlar), `HKCU\...\CurrentVersion\Run` altında `Snowtop` değeri (Windows açılışında başlatma: ilk çalıştırmadan sonra açık, menüden tek tıkla kapanır) ve `%LOCALAPPDATA%\Snowtop` (saklanan kar ve hata bildirimleri için küçük bir durum dosyası).
 - Kar koyabilmek için pencerelerin yerini okur. Pencerelerin içeriğini ya da başlığını okumaz, onlar hakkında hiçbir şey saklamaz.
+- İmleç efektleri için fare imlecinin yerini ve biçimini, bir de ana fare düğmesinin basılı olup olmadığını okur. Klavyeyi okumaz; faren hakkında hiçbir şey saklamaz ya da göndermez.
 
 ## SSS
 

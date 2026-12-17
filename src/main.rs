@@ -10,6 +10,7 @@ mod comp;
 mod icon;
 mod kb;
 mod lang;
+mod pointer;
 mod rng;
 mod scene;
 mod settings;
@@ -337,6 +338,12 @@ unsafe fn show_menu(hwnd: HWND) {
     item(pile, 230, t.clear_snow, false);
     sub(m, t.pile, pile);
 
+    let ptr = CreatePopupMenu().unwrap_or_default();
+    item(ptr, 250, t.pointer_snow, s.pointer_snow);
+    item(ptr, 251, t.pointer_trail, s.pointer_trail);
+    item(ptr, 252, t.click_snow, s.click_snow);
+    sub(m, t.pointer, ptr);
+
     let deco = CreatePopupMenu().unwrap_or_default();
     item(deco, 300, t.fireplace, s.fireplace);
     item(deco, 301, t.tree, s.tree);
@@ -440,6 +447,9 @@ fn on_cmd(id: u32) {
         221 => s.melt = !s.melt,
         225 => s.sweep = !s.sweep,
         230 => set_flags(|f| f.clear_snow = true),
+        250 => s.pointer_snow = !s.pointer_snow,
+        251 => s.pointer_trail = !s.pointer_trail,
+        252 => s.click_snow = !s.click_snow,
         300 => s.fireplace = !s.fireplace,
         301 => s.tree = !s.tree,
         302 => s.snowman = !s.snowman,
@@ -804,6 +814,17 @@ fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on
     let apps = settings::hidden_apps();
     let apps = if apps.is_empty() { "none".to_string() } else { apps.join(", ") };
     let _ = writeln!(o, "Hidden while in front: {apps}\r");
+    if let Some(l) = layers.iter().find(|l| l.scene.pointer_stats().0.is_some()) {
+        let (shape, amt, landed) = l.scene.pointer_stats();
+        let (w, h) = shape.unwrap_or_default();
+        let _ = writeln!(
+            o,
+            "Mouse pointer: top edge {w} px wide, {h:.0} px tall; snow on it {:.0} %, {landed} flakes landed\r",
+            amt * 100.0
+        );
+    } else {
+        let _ = writeln!(o, "Mouse pointer: shape not read yet (or hidden)\r");
+    }
     for (i, l) in layers.iter().enumerate() {
         let (fl, caps, segs, mx, fresh, pile) = l.scene.stats();
         let _ = writeln!(
@@ -954,6 +975,7 @@ fn main() {
                 .ok();
 
         let mut last = Instant::now();
+        let mut pointer = pointer::Tracker::new();
         let mut t_state = 0.0f32;
         let mut t_top = 0.0f32;
         let mut t_kb = 0.0f32;
@@ -1147,10 +1169,14 @@ fn main() {
                 }
             }
 
-            let mut cp = POINT::default();
-            let _ = GetCursorPos(&mut cp);
+            let p = pointer.poll();
+            if p.clicked {
+                // a click may have raised an always-on-top window (the taskbar, say) above the snow:
+                // come back on top right away instead of at the next regular check
+                t_top = t_top.min(0.1);
+            }
             for l in layers.iter_mut().filter(|l| l.shown) {
-                l.scene.update(&l.comp, l.win.0, dt, (cp.x - l.geo.x) as f32, (cp.y - l.geo.y) as f32);
+                l.scene.update(&l.comp, l.win.0, dt, (p.x - l.geo.x) as f32, (p.y - l.geo.y) as f32, &p);
                 l.scene.render(&l.comp, dt);
             }
             // all layers share one device: one commit covers them all

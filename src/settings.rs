@@ -64,6 +64,12 @@ pub struct Settings {
     pub flake_shape: u32,
     /// frost in the top corners of the screen
     pub frost: bool,
+    /// snow settles on the mouse pointer while it rests
+    pub pointer_snow: bool,
+    /// fast pointer moves leave a little snow dust behind
+    pub pointer_trail: bool,
+    /// a click throws up a puff of snow
+    pub click_snow: bool,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -98,9 +104,12 @@ pub const DEFAULT: Settings = Settings {
     snow_opacity: 0,
     flake_shape: 0,
     frost: false,
+    pointer_snow: true,
+    pointer_trail: true,
+    click_snow: true,
 };
 
-const N: usize = 31;
+const N: usize = 34;
 const NAMES: [&str; N] = [
     "Density",
     "FlakeSize",
@@ -133,6 +142,9 @@ const NAMES: [&str; N] = [
     "SnowTransparency",
     "FlakeShape",
     "Frost",
+    "PointerSnow",
+    "PointerTrail",
+    "ClickSnow",
 ];
 /// Value names of the earlier private build, same order (the settings after these are new).
 const OLD_NAMES: [&str; 22] = [
@@ -197,6 +209,9 @@ impl Settings {
             self.snow_opacity,
             self.flake_shape,
             b(self.frost),
+            b(self.pointer_snow),
+            b(self.pointer_trail),
+            b(self.click_snow),
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -232,6 +247,9 @@ impl Settings {
             snow_opacity: a[28].min(3),
             flake_shape: a[29].min(2),
             frost: a[30] != 0,
+            pointer_snow: a[31] != 0,
+            pointer_trail: a[32] != 0,
+            click_snow: a[33] != 0,
         }
     }
 }

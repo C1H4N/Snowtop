@@ -4,11 +4,13 @@
 
 use crate::comp::Comp;
 use crate::kb::Lamp;
+use crate::pointer::{Pointer, Shape};
 use crate::rng::Rng;
 use crate::settings::Settings;
 use crate::winscan::{self, WinRect};
 use std::cell::Cell;
 use std::f32::consts::PI;
+use std::rc::Rc;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectComposition::*;
@@ -209,6 +211,24 @@ impl Sk<'_> {
     fn end(&self) {
         unsafe { self.0.EndFigure(D2D1_FIGURE_END_CLOSED) }
     }
+    /// A smooth ridge through `top`, closed back along the `bottom` points (right to left).
+    fn smooth_band(&self, top: &[(f32, f32)], bottom: &[(f32, f32)]) {
+        if top.len() < 2 {
+            return;
+        }
+        self.begin(top[0].0, top[0].1);
+        for i in 0..top.len() - 1 {
+            let (x0, y0) = top[i];
+            let (x1, y1) = top[i + 1];
+            self.quad(x0, y0, (x0 + x1) * 0.5, (y0 + y1) * 0.5);
+        }
+        let last = top[top.len() - 1];
+        self.to(last.0, last.1);
+        for &(x, y) in bottom {
+            self.to(x, y);
+        }
+        self.end();
+    }
     /// A smooth ridge through the points, closed along the `base` line below.
     fn smooth_fill(&self, pts: &[(f32, f32)], base: f32) {
         if pts.len() < 2 {
@@ -274,6 +294,57 @@ struct P {
     max: f32,
     r: f32,
     c: u32,
+}
+
+/// Snow dust and click puffs around the mouse pointer.
+struct Puff {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    g: f32,
+    drag: f32,
+    life: f32,
+    max: f32,
+    half: f32,
+    vis: IDCompositionVisual3,
+}
+
+/// Snow resting on the mouse pointer.
+struct PtrCap {
+    /// how much snow, 0 to 1
+    amt: f32,
+    /// the amount the picture was last drawn with
+    drawn: f32,
+    shape: Option<Rc<Shape>>,
+    id: isize,
+    /// where the pointer rests, and for how long
+    rest: (f32, f32),
+    still: f32,
+    vis: IDCompositionVisual3,
+    surf: Option<IDCompositionSurface>,
+    surf_sz: (u32, u32),
+    /// top left of the picture, relative to the pointer's hotspot
+    org: (f32, f32),
+    /// flakes that landed on the pointer since start (for the status file)
+    landed: u32,
+}
+
+/// What the falling snow needs to know to land on the pointer.
+struct Catch {
+    sh: Rc<Shape>,
+    cx: f32,
+    cy: f32,
+    /// snow thickness over each column
+    th: Vec<f32>,
+    /// y of the pointer's highest point
+    top_y: f32,
+    /// where flakes are steered to, how far around it, and the pointer's left and right ends
+    tx: f32,
+    spread: f32,
+    lo: f32,
+    hi: f32,
+    full: bool,
 }
 
 struct Spark {
@@ -390,6 +461,12 @@ pub struct Scene {
     /// snow swept off the taskbar pile by the mouse; it fills up again over time
     swept: Vec<f32>,
     last_cursor: Option<(f32, f32)>,
+
+    /// on top of everything: snow on the pointer, its dust trail and click puffs
+    ptrv: IDCompositionVisual3,
+    pcap: PtrCap,
+    powder_sp: Vec<Sprite>,
+    puffs: Vec<Puff>,
 }
 
 const M: f32 = 22.0; // room for glows around the decorations (units)
@@ -418,6 +495,8 @@ impl Scene {
         let snowv = mk3()?;
         let pilev = mk3()?;
         let near = mk3()?;
+        let ptrv = mk3()?;
+        let capv = mk3()?;
         unsafe {
             for vis in [&far, &capsv] {
                 comp.root.AddVisual(vis, true, None::<&IDCompositionVisual>)?;
@@ -428,6 +507,9 @@ impl Scene {
             comp.root.AddVisual(&snowv, true, None::<&IDCompositionVisual>)?;
             comp.root.AddVisual(&pilev, true, None::<&IDCompositionVisual>)?;
             comp.root.AddVisual(&near, true, None::<&IDCompositionVisual>)?;
+            comp.root.AddVisual(&ptrv, true, None::<&IDCompositionVisual>)?;
+            ptrv.AddVisual(&capv, true, None::<&IDCompositionVisual>)?;
+            capv.SetVisible(false)?;
             santav.SetVisible(false)?;
         }
         let mut sc = Scene {
@@ -499,6 +581,22 @@ impl Scene {
             snow_changed: false,
             swept: Vec::new(),
             last_cursor: None,
+            ptrv,
+            pcap: PtrCap {
+                amt: 0.0,
+                drawn: 0.0,
+                shape: None,
+                id: 0,
+                rest: (-1e6, -1e6),
+                still: 0.0,
+                vis: capv,
+                surf: None,
+                surf_sz: (0, 0),
+                org: (0.0, 0.0),
+                landed: 0,
+            },
+            powder_sp: Vec::new(),
+            puffs: Vec::new(),
         };
         sc.rebuild_all(comp);
         sc.apply_opacity();
@@ -535,6 +633,13 @@ impl Scene {
         } else {
             78.0 * ds
         }
+    }
+
+    /// For the status file: the pointer's image size (None if it couldn't be read), the snow on it
+    /// (0 to 1) and how many flakes have landed on it.
+    pub fn pointer_stats(&self) -> (Option<(usize, f32)>, f32, u32) {
+        let shape = self.pcap.shape.as_ref().map(|sh| (sh.top.len(), sh.h));
+        (shape, self.pcap.amt, self.pcap.landed)
     }
 
     pub fn is_moving(&self) -> bool {
@@ -578,6 +683,7 @@ impl Scene {
             let _ = self.far.SetOpacity2(a);
             let _ = self.near.SetOpacity2(a);
             let _ = self.capsv.SetOpacity2(a);
+            let _ = self.ptrv.SetOpacity2(a);
         }
         self.pile_a_set = -1.0; // the pile combines it with the hover fade
     }
@@ -623,6 +729,7 @@ impl Scene {
         self.ox = ox;
         self.oy = oy;
         self.cw = (5.0 * s).max(4.0);
+        self.forget_cursor();
         self.rebuild_all(comp);
         if let Some(d) = saved {
             if d.len() == self.dep.len() {
@@ -679,8 +786,9 @@ impl Scene {
             self.santa_wait = self.santa_wait.min(self.santa_interval());
         }
         if o.snow_color != n.snow_color {
-            // redraw the snow on the ground and on windows in the new colour
+            // redraw the snow on the ground, on windows and on the pointer in the new colour
             self.pile_t = 0.0;
+            self.pcap.drawn = -1.0;
             for c in &mut self.caps {
                 c.dirty = true;
             }
@@ -764,6 +872,23 @@ impl Scene {
             });
             Sprite { surf, half }
         });
+        // snow dust around the pointer, three sizes
+        self.powder_sp = [0.85f32, 1.2, 1.65]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &k)| {
+                let r = k * s * mul;
+                let c = color(i * 2 + 1);
+                let half = (r * 2.2 + s).ceil();
+                let surf = comp.surface((half * 2.0) as u32, (half * 2.0) as u32).ok()?;
+                let _ = comp.draw(&surf, |p| {
+                    p.circle(half + 0.4 * s, half + 0.5 * s, r, 0x5A6B80, 0.14);
+                    p.circle(half, half, r * 1.9, c, 0.14);
+                    p.circle(half, half, r, c, 0.95);
+                });
+                Some(Sprite { surf, half })
+            })
+            .collect();
         let glow = self.st.glow;
         self.dust_sp = [(0xFFFFFF, G_WHITE), (0xF2D78A, G_GOLD)]
             .iter()
@@ -1190,6 +1315,7 @@ impl Scene {
     /// counting as a swipe from wherever the cursor was before.
     pub fn forget_cursor(&mut self) {
         self.last_cursor = None;
+        self.drop_pointer_snow();
     }
 
     fn sweep(&mut self, comp: &Comp, dt: f32, cx: f32, cy: f32) {
@@ -1372,6 +1498,235 @@ impl Scene {
         }
     }
 
+    // ---------- Mouse pointer ----------
+    /// The snow on the pointer goes at once, without lumps (the layer was hidden or rebuilt).
+    fn drop_pointer_snow(&mut self) {
+        self.pcap.amt = 0.0;
+        self.pcap.drawn = 0.0;
+        self.pcap.still = 0.0;
+        self.pcap.rest = (-1e6, -1e6);
+        unsafe {
+            let _ = self.pcap.vis.SetVisible(false);
+        }
+    }
+
+    /// Snow settling on the resting pointer, dust behind fast moves and a puff on clicks.
+    /// While the pointer rests, returns what the falling flakes need to land on it.
+    fn pointer_fx(
+        &mut self,
+        comp: &Comp,
+        dt: f32,
+        prev: Option<(f32, f32)>,
+        cx: f32,
+        cy: f32,
+        p: &Pointer,
+    ) -> Option<Catch> {
+        let s = self.s;
+        let inside = p.shown && cx >= 0.0 && cy >= 0.0 && cx < self.w && cy < self.h;
+        // how fast the pointer moved this frame; a long jump is a touch tap or a programmatic move
+        let (vx, vy, jump) = match prev {
+            Some((px, py)) if dt > 0.0 && dt < 0.09 => {
+                let (dx, dy) = (cx - px, cy - py);
+                (dx / dt, dy / dt, dx.hypot(dy) > 400.0 * s)
+            }
+            _ => (0.0, 0.0, true),
+        };
+
+        // snow on the pointer: it falls off when the pointer moves or changes shape
+        let pc = &self.pcap;
+        let moved = (cx - pc.rest.0).hypot(cy - pc.rest.1) > 2.5 * s;
+        if moved || p.id != pc.id || !inside || !self.st.pointer_snow {
+            if self.pcap.amt > 0.02 {
+                let (svx, svy) = if jump { (0.0, 0.0) } else { (vx, vy) };
+                self.shake_pointer_snow(comp, svx, svy);
+            }
+            self.drop_pointer_snow();
+            self.pcap.rest = (cx, cy);
+            self.pcap.id = p.id;
+            self.pcap.shape = if inside { p.shape.clone() } else { None };
+        } else {
+            self.pcap.still += dt;
+        }
+
+        // snow dust behind fast moves, shed from the middle of the pointer
+        if self.st.pointer_trail && inside && !jump {
+            let v = vx.hypot(vy);
+            if let (Some((px, py)), true) = (prev, v > 700.0 * s) {
+                let (bx, by) = match &p.shape {
+                    Some(sh) => (sh.x0 + sh.top.len() as f32 * 0.4, sh.peak().1 + sh.h * 0.4),
+                    None => (0.0, 0.0),
+                };
+                let k = ((v - 700.0 * s) / (1500.0 * s)).clamp(0.25, 1.0);
+                let n = ((cx - px).hypot(cy - py) / (8.0 * s) * k).round().min(10.0) as usize;
+                for _ in 0..n {
+                    let u = self.rng.f();
+                    let x = px + (cx - px) * u + bx + self.rng.range(-2.5, 2.5) * s;
+                    let y = py + (cy - py) * u + by + self.rng.range(-2.5, 2.5) * s;
+                    let pvx = vx * 0.05 + self.rng.range(-25.0, 25.0) * s;
+                    let pvy = vy * 0.05 + self.rng.range(-8.0, 22.0) * s;
+                    let life = self.rng.range(0.35, 0.75);
+                    let size = (self.rng.f() * 2.0) as usize;
+                    self.spawn_puff(comp, x, y, pvx, pvy, 70.0 * s, 2.5, life, size);
+                }
+            }
+        }
+
+        // a click throws up a little snow
+        if self.st.click_snow && inside && p.clicked {
+            for _ in 0..10 {
+                let a = -PI / 2.0 + self.rng.range(-1.15, 1.15);
+                let sp = self.rng.range(70.0, 200.0) * s;
+                let life = self.rng.range(0.8, 1.3);
+                let size = 1 + (self.rng.f() * 1.99) as usize;
+                let (x, y) = (cx + self.rng.range(-2.0, 2.0) * s, cy + self.rng.range(-2.0, 2.0) * s);
+                self.spawn_puff(comp, x, y, a.cos() * sp, a.sin() * sp, 330.0 * s, 1.6, life, size);
+            }
+        }
+
+        let pc = &self.pcap;
+        if !(self.st.pointer_snow && inside && pc.still >= 0.8 && self.st.density > 0) {
+            return None;
+        }
+        let sh = pc.shape.clone()?;
+        let (pi, peak) = sh.peak();
+        let width = cap_thickness(&sh, 1.0, s).iter().filter(|&&t| t > 0.3 * s).count() as f32;
+        Some(Catch {
+            th: cap_thickness(&sh, pc.amt, s),
+            top_y: cy + peak,
+            tx: cx + sh.x0 + pi as f32 + 0.5,
+            spread: (width * 0.35).max(1.5 * s),
+            lo: cx + sh.x0 + 0.5,
+            hi: cx + sh.x0 + sh.top.len() as f32 - 0.5,
+            full: pc.amt >= 1.0,
+            cx,
+            cy,
+            sh,
+        })
+    }
+
+    /// The snow on the pointer falls off in lumps, thrown the way the pointer moved.
+    fn shake_pointer_snow(&mut self, comp: &Comp, vx: f32, vy: f32) {
+        let s = self.s;
+        let Some(sh) = self.pcap.shape.clone() else { return };
+        let th = cap_thickness(&sh, self.pcap.amt, s);
+        let cols: Vec<usize> = (0..th.len()).filter(|&i| th[i] > 0.3 * s && !sh.top[i].is_nan()).collect();
+        if cols.is_empty() {
+            return;
+        }
+        let n = (self.pcap.amt * cols.len() as f32 / (4.0 * s)).ceil().clamp(1.0, 7.0) as usize;
+        let (rx, ry) = self.pcap.rest;
+        let lim = 1500.0 * s;
+        let (vx, vy) = (vx.clamp(-lim, lim), vy.clamp(-lim, lim));
+        for k in 0..n {
+            let i = cols[k * cols.len() / n];
+            let x = rx + sh.x0 + i as f32 + 0.5;
+            let y = ry + sh.top[i] - th[i] * 0.5;
+            let fvx = vx * self.rng.range(0.15, 0.35) + self.rng.range(-40.0, 40.0) * s;
+            let fvy = vy * self.rng.range(0.1, 0.25) - self.rng.range(20.0, 80.0) * s;
+            self.spawn_clump(comp, x, y, fvx, fvy);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_puff(&mut self, comp: &Comp, x: f32, y: f32, vx: f32, vy: f32, g: f32, drag: f32, life: f32, size: usize) {
+        if self.puffs.len() >= 240 {
+            return;
+        }
+        let Some(sp) = self.powder_sp.get(size) else { return };
+        let Ok(vis) = comp.visual3() else { return };
+        let half = sp.half;
+        unsafe {
+            let _ = vis.SetContent(&sp.surf);
+            let _ = vis.SetOffsetX2(x - half);
+            let _ = vis.SetOffsetY2(y - half);
+            let _ = self.ptrv.AddVisual(&vis, true, None::<&IDCompositionVisual>);
+        }
+        self.puffs.push(Puff { x, y, vx, vy, g, drag, life, max: life, half, vis });
+    }
+
+    fn update_puffs(&mut self, dt: f32) {
+        let h = self.h;
+        let ptrv = &self.ptrv;
+        self.puffs.retain_mut(|q| {
+            q.vx *= 1.0 - (q.drag * dt).min(1.0);
+            q.vy += q.g * dt;
+            q.vy *= 1.0 - (q.drag * 0.4 * dt).min(1.0);
+            q.x += q.vx * dt;
+            q.y += q.vy * dt;
+            q.life -= dt;
+            unsafe {
+                if q.life <= 0.0 || q.y > h + 10.0 {
+                    let _ = ptrv.RemoveVisual(&q.vis);
+                    return false;
+                }
+                let _ = q.vis.SetOffsetX2(q.x - q.half);
+                let _ = q.vis.SetOffsetY2(q.y - q.half);
+                let _ = q.vis.SetOpacity2((q.life / q.max * 1.8).min(1.0));
+            }
+            true
+        });
+    }
+
+    /// Draws the snow on the pointer when it has grown since the last picture.
+    fn draw_pointer_cap(&mut self, comp: &Comp) {
+        let s = self.s;
+        let tint = self.snow_tint();
+        let pc = &mut self.pcap;
+        if pc.amt <= 0.02 || (pc.amt - pc.drawn).abs() < 0.04 {
+            return;
+        }
+        let Some(sh) = pc.shape.clone() else { return };
+        let th = cap_thickness(&sh, pc.amt, s);
+        let idx: Vec<usize> = (0..th.len()).filter(|&i| th[i] > 0.25 * s && !sh.top[i].is_nan()).collect();
+        if idx.len() < 2 {
+            return;
+        }
+        let (_, peak) = sh.peak();
+        let tfull = cap_tmax(&sh, s);
+        let pad = 3.0 * s;
+        let depth = cap_depth(&sh, s);
+        let size = (
+            (sh.top.len() as f32 + 2.0 * pad + 1.2 * tfull).ceil() as u32,
+            (tfull + depth + 2.0 * pad + 2.0 * s).ceil() as u32,
+        );
+        if pc.surf.is_none() || pc.surf_sz != size {
+            pc.surf = comp.surface(size.0, size.1).ok();
+            pc.surf_sz = size;
+            unsafe {
+                if let Some(sf) = &pc.surf {
+                    let _ = pc.vis.SetContent(sf);
+                }
+            }
+        }
+        let Some(sf) = &pc.surf else { return };
+        pc.org = (sh.x0 - pad - 0.6 * tfull, peak - tfull - pad);
+        let (ox, oy) = pc.org;
+        let col_x = |i: usize| sh.x0 + i as f32 + 0.5 - ox;
+        let (a, b) = (idx[0], idx[idx.len() - 1]);
+        // the ridge, rounded off at both ends
+        let ridge = |mul: f32, add: f32| -> Vec<(f32, f32)> {
+            let mut v = vec![(col_x(a) - th[a] * 0.6, sh.top[a] + 0.3 * s - oy)];
+            v.extend(idx.iter().map(|&i| (col_x(i), sh.top[i] - th[i] * mul - add - oy)));
+            v.push((col_x(b) + th[b] * 0.6, sh.top[b] + 0.3 * s - oy));
+            v
+        };
+        // along the pointer's edge, a little inside it (the pointer is drawn on top)
+        let bottom: Vec<(f32, f32)> = idx.iter().rev().map(|&i| (col_x(i), sh.top[i] + 1.2 * s - oy)).collect();
+        let _ = comp.draw(sf, |p| {
+            p.set_tint(tint);
+            // a darker rim than on windows: the heap is small and must show on light backgrounds too
+            p.path(SNOW_EDGE, 0.55, |k| k.smooth_band(&ridge(1.0, 0.8 * s), &bottom));
+            p.path(SNOW, 1.0, |k| k.smooth_band(&ridge(1.0, 0.0), &bottom));
+            p.path(SNOW_SHADE, 0.8, |k| k.smooth_band(&ridge(0.3, -0.5 * s), &bottom));
+        });
+        unsafe {
+            let _ = pc.vis.SetOffsetX2(pc.rest.0 + ox);
+            let _ = pc.vis.SetOffsetY2(pc.rest.1 + oy);
+            let _ = pc.vis.SetVisible(true);
+        }
+        pc.drawn = pc.amt;
+    }
+
     // ---------- Santa ----------
     fn santa_interval(&mut self) -> f32 {
         match self.st.santa {
@@ -1431,7 +1786,16 @@ impl Scene {
     }
 
     // ---------- Update ----------
-    pub fn update(&mut self, comp: &Comp, own: windows::Win32::Foundation::HWND, dt: f32, cx: f32, cy: f32) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(
+        &mut self,
+        comp: &Comp,
+        own: windows::Win32::Foundation::HWND,
+        dt: f32,
+        cx: f32,
+        cy: f32,
+        ptr: &Pointer,
+    ) {
         let s = self.s;
         self.t += dt;
         let t = self.t;
@@ -1465,9 +1829,14 @@ impl Scene {
         }
         let wind = (11.0 * s * (t * 0.05).sin() + 6.0 * s * (t * 0.13 + 1.0).sin() + gust) * self.wind_mul();
 
+        let prev = self.last_cursor;
         self.sweep(comp, dt, cx, cy);
-        self.update_flakes(dt, wind, cx, cy);
+        let catch = self.pointer_fx(comp, dt, prev, cx, cy, ptr);
+        let (caught, n) = self.update_flakes(dt, wind, cx, cy, catch.as_ref());
+        self.pcap.amt = (self.pcap.amt + caught).min(1.0);
+        self.pcap.landed += n;
         self.update_clumps(dt);
+        self.update_puffs(dt);
 
         // pile: only freshly fallen snow slowly smooths out (the shape stays)
         let k = (0.12 * dt).min(0.3);
@@ -1624,7 +1993,8 @@ impl Scene {
         }
     }
 
-    fn update_flakes(&mut self, dt: f32, wind: f32, cx: f32, cy: f32) {
+    /// Moves the falling snow. Returns how much snow landed on the resting pointer, and how many flakes.
+    fn update_flakes(&mut self, dt: f32, wind: f32, cx: f32, cy: f32, catch: Option<&Catch>) -> (f32, u32) {
         let s = self.s;
         let t = self.t;
         let (w, h) = (self.w, self.h);
@@ -1635,23 +2005,65 @@ impl Scene {
         let rate = self.pile_rate();
         let rad = 70.0 * s;
         let span = w + 120.0 * s;
+        let reach = 420.0 * s;
+        let mut caught = 0.0;
+        let mut n_caught = 0;
         let Scene { flakes, caps, prof, dep, gmax, rng, snow_changed, swept, .. } = self;
         for f in flakes.iter_mut() {
             let d = (f.b as f32 + 0.5) / 8.0;
-            let mut x = f.x + (wind * (0.35 + 0.65 * d) + (t * f.fr + f.ph).sin() * f.sw) * dt;
+            let mut drift = (wind * (0.35 + 0.65 * d) + (t * f.fr + f.ph).sin() * f.sw) * dt;
+            let mut x = f.x;
             let mut y = f.y;
-            let (dx, dy) = (x - cx, y - cy);
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist < rad && dist > 0.1 {
-                let push = (1.0 - dist / rad) * 140.0 * s * dt;
-                x += dx / dist * push;
-                y += dy / dist * push * 0.4;
+            // falling towards the resting pointer: it is on the glass, in front of every window,
+            // so these flakes don't settle on the windows on their way down
+            let mut to_pointer = false;
+            match catch {
+                // the pointer rests: front flakes above it drift onto it, the others pass behind
+                Some(ct) => {
+                    let above = ct.top_y - y;
+                    let tx = (ct.tx + f.ph.sin() * ct.spread).clamp(ct.lo, ct.hi);
+                    // a cone above the pointer: wide high up, narrow close to it
+                    to_pointer =
+                        f.b >= 4 && !ct.full && above > 0.0 && (x - tx).abs() < 30.0 * s + 0.35 * above.min(reach);
+                    if to_pointer && above < reach {
+                        let c = (1.0 - above / reach).powi(2);
+                        drift *= 1.0 - 0.85 * c; // the last stretch is sheltered from the wind
+                        x += (tx - x) * ((0.6 + 7.4 * c) * dt).min(1.0);
+                    }
+                }
+                // a moving pointer parts the snow
+                None => {
+                    let (dx, dy) = (x - cx, y - cy);
+                    let dist = (dx * dx + dy * dy).sqrt();
+                    if dist < rad && dist > 0.1 {
+                        let push = (1.0 - dist / rad) * 140.0 * s * dt;
+                        x += dx / dist * push;
+                        y += dy / dist * push * 0.4;
+                    }
+                }
             }
+            x += drift;
             let ny = y + f.vy * dt;
             let r = (0.9 + 2.3 * d) * s;
             let mut landed = false;
             if f.b >= 4 {
+                // the resting pointer
+                if let Some(ct) = catch {
+                    let i = (x - (ct.cx + ct.sh.x0)).floor();
+                    if i >= 0.0 && (i as usize) < ct.th.len() {
+                        let ty = ct.sh.top[i as usize];
+                        let top = ct.cy + ty - ct.th[i as usize];
+                        if !ty.is_nan() && y < top && ny >= top {
+                            if !ct.full {
+                                caught += 0.09 * (r / (2.2 * s)) * rate;
+                            }
+                            n_caught += 1;
+                            landed = true;
+                        }
+                    }
+                }
                 // tops of windows
+                let caps: &mut [Cap] = if landed || to_pointer { &mut [] } else { caps.as_mut_slice() };
                 'caps: for c in caps.iter_mut() {
                     let lx = x - c.l;
                     for &(a, b) in &c.ivs {
@@ -1724,6 +2136,7 @@ impl Scene {
                 let _ = f.vis.SetOffsetY2(f.y - half);
             }
         }
+        (caught, n_caught)
     }
 
     fn update_clumps(&mut self, dt: f32) {
@@ -1798,6 +2211,7 @@ impl Scene {
         if self.st.caps {
             self.draw_caps(comp, dt);
         }
+        self.draw_pointer_cap(comp);
         // pile: 12 fps is enough (it changes slowly; for the sparkles)
         self.pile_t -= dt;
         if self.st.ground && self.pile_t <= 0.0 {
@@ -2378,6 +2792,38 @@ fn mask(mut st: Settings, primary: bool) -> Settings {
     st
 }
 
+/// The tallest the snow on a pointer gets: in proportion to the pointer's size.
+fn cap_tmax(sh: &Shape, s: f32) -> f32 {
+    (0.26 * sh.h).clamp(4.0 * s, 12.0 * s)
+}
+
+/// How far down the pointer's top edge the snow reaches.
+fn cap_depth(sh: &Shape, s: f32) -> f32 {
+    (0.3 * sh.h).max(5.0 * s)
+}
+
+/// How thick the snow on the pointer is over each column of its top edge: thickest at the
+/// highest point, thinning out down the slopes, softened over a few columns.
+fn cap_thickness(sh: &Shape, amt: f32, s: f32) -> Vec<f32> {
+    let (_, peak) = sh.peak();
+    let depth = cap_depth(sh, s);
+    let tmax = cap_tmax(sh, s) * amt.clamp(0.0, 1.0).powf(0.8);
+    // a rounded heap on the highest point
+    let raw: Vec<f32> = sh
+        .top
+        .iter()
+        .map(|&y| if y.is_nan() { 0.0 } else { (1.0 - (y - peak) / depth).max(0.0).powf(0.8) * tmax })
+        .collect();
+    let k = (1.5 * s).round().max(1.0) as usize;
+    let n = raw.len();
+    (0..n)
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(k), (i + k).min(n - 1));
+            raw[a..=b].iter().sum::<f32>() / (b - a + 1) as f32
+        })
+        .collect()
+}
+
 // window snow rounds off towards the edges
 fn edge_factor(i: usize, n: usize) -> f32 {
     let e = i.min(n.saturating_sub(1).saturating_sub(i)) as f32;
@@ -2464,4 +2910,20 @@ fn flame(p: &Painter, cx: f32, by: f32, w: f32, h: f32, sway: f32, col: u32) {
         k.bez(cx + w / 2.0, by - w * 0.35, cx - w / 2.0, by - w * 0.35, cx - w / 2.0, by);
         k.end();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pointer_snow_sits_on_top() {
+        // an arrow 30 px tall: its tip (the hotspot) is the highest point, the edge falls away to the right
+        let sh = Shape { x0: 0.0, top: (0..20).map(|i| i as f32).collect(), h: 30.0 };
+        let th = cap_thickness(&sh, 1.0, 1.0);
+        assert!(th[0] > 4.0 && th[0] <= 12.0);
+        assert!(th[2] > th[10]);
+        assert_eq!(th[19], 0.0);
+        assert!(cap_thickness(&sh, 0.0, 1.0).iter().all(|&t| t == 0.0));
+    }
 }

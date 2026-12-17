@@ -71,7 +71,7 @@ Menu text lives in [`src/lang.rs`](src/lang.rs). To add a language:
 
 1. Copy the `EN` block, rename it (for example `DE`), translate every string. Radio groups keep the same number of entries.
 2. Add its Windows primary language id to `get()` (for example `0x07 => &DE` for German).
-3. Build and check the menu: Windows Settings → Time & language → Language, or temporarily change the `match` in `get()`.
+3. Build and check the menu: start Snowtop with `SNOWTOP_LANG` set (for example `$env:SNOWTOP_LANG = "tr"` in PowerShell), or switch the Windows display language. Add your language code to the `SNOWTOP_LANG` match too.
 
 ## Commit messages
 

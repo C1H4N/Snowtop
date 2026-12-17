@@ -1083,6 +1083,7 @@ fn main() {
                     for l in layers.iter_mut() {
                         let _ = ShowWindow(l.win.0, SW_HIDE);
                         l.shown = false;
+                        l.scene.forget_cursor();
                     }
                     all_hidden = true;
                     if let Some(k) = kb.as_mut() {
@@ -1103,6 +1104,7 @@ fn main() {
                 if show != l.shown {
                     let _ = ShowWindow(l.win.0, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
                     l.shown = show;
+                    l.scene.forget_cursor();
                 }
             }
 

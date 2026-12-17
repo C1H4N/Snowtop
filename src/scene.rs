@@ -1186,6 +1186,12 @@ impl Scene {
 
     /// A quick, mostly sideways swipe of the mouse through the snow pushes it off (the "sweep"
     /// setting). Moving down to the taskbar doesn't sweep.
+    /// The layer was hidden or paused: the next cursor position starts fresh instead of
+    /// counting as a swipe from wherever the cursor was before.
+    pub fn forget_cursor(&mut self) {
+        self.last_cursor = None;
+    }
+
     fn sweep(&mut self, comp: &Comp, dt: f32, cx: f32, cy: f32) {
         let Some((px, py)) = self.last_cursor.replace((cx, cy)) else { return };
         if !self.st.sweep || dt <= 0.0 || dt >= 0.09 {
@@ -1194,6 +1200,10 @@ impl Scene {
         let s = self.s;
         let (dx, dy) = (cx - px, cy - py);
         let vx = dx / dt;
+        // a jump this long in one frame is a touch or pen tap, or a programmatic move: not a swipe
+        if dx.hypot(dy) > 400.0 * s {
+            return;
+        }
         if vx.abs() < 600.0 * s || dx.abs() < dy.abs() * 1.5 {
             return;
         }
@@ -1219,7 +1229,10 @@ impl Scene {
                 }
                 let take = depth.min(g) * power;
                 if take > 0.05 * s {
-                    self.swept[i] = (self.swept[i] + take).min(self.prof[i] + self.dep[i]);
+                    // snow above the height limit (next to the fireplace and tree) isn't drawn:
+                    // skip past it so the sweep shows right away
+                    let hidden = (self.prof[i] + self.dep[i] - self.gmax[i]).max(0.0);
+                    self.swept[i] = (self.swept[i].max(hidden) + take).min(self.prof[i] + self.dep[i]);
                     if i % 3 == 0 {
                         thrown.push((x, top));
                     }

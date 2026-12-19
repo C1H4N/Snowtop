@@ -52,7 +52,7 @@ Measured on a laptop with a Core i7-14650HX and Intel UHD graphics, 2560×1600 a
 
 | | |
 | --- | --- |
-| CPU (Task Manager) | about 0.4 % |
+| CPU (Task Manager) | about 0.5 % |
 | Memory (working set) | about 20 MB |
 | GPU memory | about 24 MB shared, on the integrated GPU |
 | Download | one ~0.5 MB exe, no installer, no runtime |

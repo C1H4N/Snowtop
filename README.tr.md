@@ -47,7 +47,7 @@ Core i7-14650HX ve Intel UHD grafikli bir dizüstünde, 2560×1600 %150, 30 kare
 
 | | |
 | --- | --- |
-| İşlemci (Görev Yöneticisi) | yaklaşık %0,4 |
+| İşlemci (Görev Yöneticisi) | yaklaşık %0,5 |
 | Bellek (çalışma kümesi) | yaklaşık 20 MB |
 | Ekran kartı belleği | yaklaşık 24 MB paylaşımlı, tümleşik ekran kartında |
 | İndirme | ~0,5 MB tek exe; kurulum ve ek çalışma zamanı yok |

@@ -605,7 +605,19 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 // ---------- State ----------
 
 fn ignored_class(cls: &str) -> bool {
-    matches!(cls, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "SnowtopCtl" | "SnowtopLayer")
+    // the last three are the shell's full-screen hosts (Alt+Tab, Task View, desktop menus), not apps
+    matches!(
+        cls,
+        "Progman"
+            | "WorkerW"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "SnowtopCtl"
+            | "SnowtopLayer"
+            | "XamlExplorerHostIslandWindow"
+            | "MultitaskingViewFrame"
+            | "ForegroundStaging"
+    )
 }
 
 unsafe fn class_of(h: HWND) -> String {
@@ -1130,7 +1142,8 @@ fn main() {
                     || fl.display_off
                     || (applied.battery == 2 && !on_ac)
                     || fullscreen_foreground();
-                covered = if layers.len() > 1 && !stop_all { covered_displays() } else { Vec::new() };
+                // with more than one display a full-screen app can fill one while another has focus
+                covered = if DISPLAYS.with(|c| c.get()) > 1 && !stop_all { covered_displays() } else { Vec::new() };
             }
             if stop_all {
                 if !all_hidden {

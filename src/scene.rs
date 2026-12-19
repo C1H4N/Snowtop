@@ -1775,7 +1775,12 @@ impl Scene {
         ptr: &Pointer,
     ) {
         let s = self.s;
+        // the clock only feeds waves and flicker; wrapping it every hour keeps it precise however
+        // long Snowtop runs (an f32 counting up stalls after a few days)
         self.t += dt;
+        if self.t >= 3600.0 {
+            self.t -= 3600.0;
+        }
         let t = self.t;
         self.motion = (self.motion - dt).max(0.0);
 

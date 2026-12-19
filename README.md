@@ -67,7 +67,7 @@ Measured on a laptop with a Core i7-14650HX and Intel UHD graphics, 2560×1600 a
 2. Put it somewhere it can stay, for example `%LOCALAPPDATA%\Programs\Snowtop\`.
 3. Run it. A snowflake appears in the notification area (taskbar corner; it may be hidden under the **^** arrow).
 
-From then on Snowtop starts with Windows. To stop that, click the snowflake and turn off **Start with Windows**.
+From then on Snowtop starts with Windows, and you'll find it in the Start menu and in Windows search. To stop it starting with Windows, click the snowflake and turn off **Start with Windows**.
 
 No admin rights, no installer. The first time, Windows may show a SmartScreen warning because the exe isn't code-signed yet: click **More info → Run anyway** (see the [FAQ](#faq) for how to verify the download).
 
@@ -102,7 +102,7 @@ The menu follows your Windows display language (English and Turkish so far; [add
 | | |
 | --- | --- |
 | `Snowtop.exe --autostart` | start and turn on Start with Windows |
-| `Snowtop.exe --uninstall` | remove the Start with Windows entry and exit |
+| `Snowtop.exe --uninstall` | remove the Start with Windows entry and the Start menu shortcut, and exit |
 | `Snowtop.exe --santa` | Santa flies by now (starts Snowtop if it isn't running) |
 | `Snowtop.exe --lamp-info` | write a report about your lighting devices and open it |
 
@@ -119,7 +119,7 @@ Snowtop speaks the open **HID LampArray** standard behind Windows 11 Dynamic Lig
 ## Uninstall
 
 1. Click the snowflake → **Remove from startup and quit**.
-2. Delete `Snowtop.exe`.
+2. Delete `Snowtop.exe` and its Start menu shortcut (`Snowtop.lnk` in `%APPDATA%\Microsoft\Windows\Start Menu\Programs`).
 3. Optional, to remove settings and the saved snow too (PowerShell):
 
 ```powershell
@@ -129,7 +129,7 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Snowtop", "HKCU:\Software\Snowtop"
 ## Privacy
 
 - **No network access, no telemetry, no update checks.** Snowtop never connects to anything. (The "About" menu item opens this page in your browser, only when you click it.)
-- It writes only to `HKCU\Software\Snowtop` (settings), the `Snowtop` value under `HKCU\...\CurrentVersion\Run` (Start with Windows: on after the first start, off with one click in the menu) and `%LOCALAPPDATA%\Snowtop` (saved snow and a small status file for bug reports).
+- It writes only to `HKCU\Software\Snowtop` (settings), the `Snowtop` value under `HKCU\...\CurrentVersion\Run` (Start with Windows: on after the first start, off with one click in the menu), a `Snowtop.lnk` shortcut in your Start menu (made once; delete it and it stays deleted) and `%LOCALAPPDATA%\Snowtop` (saved snow and a small status file for bug reports).
 - It reads where windows are, to put snow on them. It never reads what's inside a window or its title, and stores nothing about them.
 - For the pointer effects it reads the mouse pointer's position and shape and whether the main mouse button is down. It doesn't read the keyboard, and stores or sends nothing about your mouse.
 
@@ -139,7 +139,10 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Snowtop", "HKCU:\Software\Snowtop"
 The exe isn't code-signed yet (signing costs money; we're looking at [free signing for open-source projects](#roadmap)). Click **More info → Run anyway**. To check that your file is exactly the one GitHub Actions built from this source code, compare its SHA-256 with the one in the release notes (`Get-FileHash .\Snowtop.exe`), or run `gh attestation verify Snowtop.exe --repo C1H4N/Snowtop`.
 
 **I can't find the snowflake icon.**
-Click the **^** arrow next to the clock. To keep it visible: Settings → Personalization → Taskbar → Other system tray icons → Snowtop. Or simply run `Snowtop.exe` again: the menu opens.
+Click the **^** arrow next to the clock. To keep it visible: Settings → Personalization → Taskbar → Other system tray icons → Snowtop. Or simply start Snowtop again from the Start menu: the menu opens.
+
+**Snowtop isn't in Settings → Apps → Startup.**
+That page shows a list Windows keeps on its own, and it may leave Snowtop out. Task Manager → Startup apps shows it as `Snowtop.exe`. Turn starting with Windows on or off from Snowtop's own menu.
 
 **Will it slow down my games?**
 No. It hides itself in full-screen games and apps and stops drawing completely. It uses the integrated GPU, not your gaming GPU.

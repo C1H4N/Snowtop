@@ -62,7 +62,7 @@ Core i7-14650HX ve Intel UHD grafikli bir dizüstünde, 2560×1600 %150, 30 kare
 2. Kalıcı bir yere koy, örneğin `%LOCALAPPDATA%\Programs\Snowtop\`.
 3. Çalıştır. Bildirim alanında (görev çubuğunun köşesi, **^** okunun altında olabilir) bir kar tanesi belirir.
 
-Bundan sonra Snowtop Windows açılışında başlar. İstemezsen kar tanesine tıklayıp **Windows açılışında başlat**'ı kapat.
+Bundan sonra Snowtop Windows açılışında başlar; Başlat menüsünde ve Windows aramasında da bulursun. Açılışta başlamasını istemezsen kar tanesine tıklayıp **Windows açılışında başlat**'ı kapat.
 
 Yönetici izni ve kurulum gerekmez. İlk açılışta exe henüz imzalı olmadığı için Windows SmartScreen uyarısı çıkabilir: **Ek bilgi → Yine de çalıştır**'a tıkla (indirilen dosyayı nasıl doğrulayacağın [SSS](#sss)'de).
 
@@ -97,7 +97,7 @@ Menü, Windows'un görüntü diline göre Türkçe ya da İngilizce açılır.
 | | |
 | --- | --- |
 | `Snowtop.exe --autostart` | başlat ve Windows açılışında başlatmayı aç |
-| `Snowtop.exe --uninstall` | açılışta başlatma kaydını sil ve çık |
+| `Snowtop.exe --uninstall` | açılışta başlatma kaydını ve Başlat menüsü kısayolunu sil, çık |
 | `Snowtop.exe --santa` | Noel Baba hemen geçsin (Snowtop çalışmıyorsa başlatır) |
 | `Snowtop.exe --lamp-info` | ışıklı cihazların hakkında bir rapor yaz ve aç |
 
@@ -114,7 +114,7 @@ Snowtop, Windows 11 Dinamik Aydınlatma'nın arkasındaki açık **HID LampArray
 ## Kaldırma
 
 1. Kar tanesi → **Başlangıçtan kaldır ve kapat**.
-2. `Snowtop.exe`'yi sil.
+2. `Snowtop.exe`'yi ve Başlat menüsü kısayolunu (`%APPDATA%\Microsoft\Windows\Start Menu\Programs` içindeki `Snowtop.lnk`) sil.
 3. İstersen ayarları ve saklanan karı da sil (PowerShell):
 
 ```powershell
@@ -124,7 +124,7 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Snowtop", "HKCU:\Software\Snowtop"
 ## Gizlilik
 
 - **İnternete bağlanmaz, veri toplamaz, güncelleme denetlemez.** ("Snowtop hakkında" menüsü yalnızca tıkladığında bu sayfayı tarayıcında açar.)
-- Yalnızca şuralara yazar: `HKCU\Software\Snowtop` (ayarlar), `HKCU\...\CurrentVersion\Run` altında `Snowtop` değeri (Windows açılışında başlatma: ilk çalıştırmadan sonra açık, menüden tek tıkla kapanır) ve `%LOCALAPPDATA%\Snowtop` (saklanan kar ve hata bildirimleri için küçük bir durum dosyası).
+- Yalnızca şuralara yazar: `HKCU\Software\Snowtop` (ayarlar), `HKCU\...\CurrentVersion\Run` altında `Snowtop` değeri (Windows açılışında başlatma: ilk çalıştırmadan sonra açık, menüden tek tıkla kapanır), Başlat menünde bir `Snowtop.lnk` kısayolu (bir kez oluşturulur; silersen geri gelmez) ve `%LOCALAPPDATA%\Snowtop` (saklanan kar ve hata bildirimleri için küçük bir durum dosyası).
 - Kar koyabilmek için pencerelerin yerini okur. Pencerelerin içeriğini ya da başlığını okumaz, onlar hakkında hiçbir şey saklamaz.
 - İmleç efektleri için fare imlecinin yerini ve biçimini, bir de ana fare düğmesinin basılı olup olmadığını okur. Klavyeyi okumaz; faren hakkında hiçbir şey saklamaz ya da göndermez.
 
@@ -134,7 +134,10 @@ Remove-Item -Recurse "$env:LOCALAPPDATA\Snowtop", "HKCU:\Software\Snowtop"
 Exe henüz kod imzalı değil (imza ücretli; [açık kaynak projelere ücretsiz imzayı](#yol-haritası) inceliyoruz). **Ek bilgi → Yine de çalıştır**'a tıkla. Dosyanın GitHub Actions'ın bu kaynak koddan derlediği dosyanın aynısı olduğunu doğrulamak için SHA-256 değerini sürüm notlarındakiyle karşılaştır (`Get-FileHash .\Snowtop.exe`) ya da `gh attestation verify Snowtop.exe --repo C1H4N/Snowtop` çalıştır.
 
 **Kar tanesi simgesini bulamıyorum.**
-Saatin yanındaki **^** okuna tıkla. Her zaman görünsün istersen: Ayarlar → Kişiselleştirme → Görev çubuğu → Diğer sistem tepsisi simgeleri → Snowtop. Ya da `Snowtop.exe`'yi yeniden çalıştır: menü açılır.
+Saatin yanındaki **^** okuna tıkla. Her zaman görünsün istersen: Ayarlar → Kişiselleştirme → Görev çubuğu → Diğer sistem tepsisi simgeleri → Snowtop. Ya da Snowtop'u Başlat menüsünden yeniden başlat: menü açılır.
+
+**Snowtop, Ayarlar → Uygulamalar → Başlangıç'ta yok.**
+O sayfa Windows'un kendi tuttuğu bir listeyi gösterir ve Snowtop'u atlayabilir. Görev Yöneticisi → Başlangıç uygulamaları onu `Snowtop.exe` olarak gösterir. Açılışta başlamayı Snowtop'un kendi menüsünden açıp kapatabilirsin.
 
 **Oyunlarımı yavaşlatır mı?**
 Hayır. Tam ekran oyun ve uygulamalarda kendini gizler ve çizimi tamamen durdurur. Oyun ekran kartını değil, tümleşik ekran kartını kullanır.

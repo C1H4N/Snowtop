@@ -1,11 +1,14 @@
-//! Settings in HKCU\Software\Snowtop, and the optional autostart (Run) entry.
+//! Settings in HKCU\Software\Snowtop, the optional autostart (Run) entry and the Start menu
+//! shortcut.
 //! Settings from the earlier private build (HKCU\Software\NoelKar) are copied over once.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use windows::core::*;
 use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
+use windows::Win32::UI::Shell::*;
 
 pub const APP: &str = "Snowtop";
 
@@ -489,6 +492,90 @@ pub fn set_autostart(on: bool) {
 
 /// If autostart is on but points to an exe that no longer exists (the user moved it),
 /// point it at this exe.
+const SHORTCUT_VALUE: &str = "StartMenuShortcut";
+
+/// %APPDATA%\Microsoft\Windows\Start Menu\Programs\Snowtop.lnk
+fn start_menu_link() -> Option<PathBuf> {
+    unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Programs, KF_FLAG_DEFAULT, None).ok()?;
+        let dir = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        Some(PathBuf::from(dir?).join(format!("{APP}.lnk")))
+    }
+}
+
+/// Runs `f` with COM ready on this thread.
+fn with_com<T>(f: impl FnOnce() -> windows::core::Result<T>) -> Option<T> {
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let r = f();
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        r.ok()
+    }
+}
+
+fn link_target(link: &std::path::Path) -> Option<PathBuf> {
+    with_com(|| unsafe {
+        let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        sl.cast::<IPersistFile>()?.Load(&HSTRING::from(link.as_os_str()), STGM_READ)?;
+        let mut buf = [0u16; 1024];
+        sl.GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)?;
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Ok(PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+    })
+}
+
+fn write_link(link: &std::path::Path, exe: &std::path::Path) -> bool {
+    with_com(|| unsafe {
+        let sl: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let exe_w = HSTRING::from(exe.as_os_str());
+        sl.SetPath(&exe_w)?;
+        if let Some(dir) = exe.parent() {
+            sl.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
+        }
+        sl.SetIconLocation(&exe_w, 0)?;
+        sl.cast::<IPersistFile>()?.Save(&HSTRING::from(link.as_os_str()), true)
+    })
+    .is_some()
+}
+
+/// A Start menu shortcut, so that the Start menu and Windows search find Snowtop (they don't
+/// look inside AppData). It is made once: if the user deletes it, it stays deleted. If the exe
+/// was moved, the shortcut follows it.
+pub fn ensure_start_menu() {
+    let (Some(link), Ok(exe)) = (start_menu_link(), std::env::current_exe()) else { return };
+    let made_before = read_dword(KEY, SHORTCUT_VALUE).is_some();
+    if ensure_link(&link, &exe, made_before) && !made_before {
+        write_all(&[(SHORTCUT_VALUE, 1)]);
+    }
+}
+
+/// Makes `link` point at `exe` unless it already points at a file that exists, or unless it was
+/// made before and has since been deleted. True if the link is there afterwards.
+fn ensure_link(link: &std::path::Path, exe: &std::path::Path, made_before: bool) -> bool {
+    if link.exists() {
+        match link_target(link) {
+            Some(t) if t.exists() => true,
+            _ => write_link(link, exe),
+        }
+    } else {
+        !made_before && write_link(link, exe)
+    }
+}
+
+/// For `--uninstall`: the shortcut goes, and a later start may make it again.
+pub fn remove_start_menu() {
+    if let Some(link) = start_menu_link() {
+        let _ = std::fs::remove_file(link);
+    }
+    let n = wide(SHORTCUT_VALUE);
+    unsafe {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, KEY, PCWSTR(n.as_ptr()));
+    }
+}
+
 pub fn repair_autostart() {
     if let Some(v) = run_value() {
         let path = v.trim().trim_matches('"');
@@ -510,4 +597,32 @@ pub fn data_dir() -> PathBuf {
 
 pub fn snow_file() -> PathBuf {
     data_dir().join("snow.dat")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_menu_shortcut_is_made_once_and_follows_a_moved_exe() {
+        let dir = std::env::temp_dir().join(format!("snowtop-link-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let link = dir.join("Snowtop.lnk");
+        let exe = std::env::current_exe().unwrap();
+        let gone = dir.join("moved-away").join("Snowtop.exe");
+
+        // first start: made, pointing at this exe
+        assert!(ensure_link(&link, &exe, false));
+        assert_eq!(link_target(&link).as_deref(), Some(exe.as_path()));
+        // it points at the old place of a moved exe: it follows
+        assert!(write_link(&link, &gone));
+        assert!(ensure_link(&link, &exe, true));
+        assert_eq!(link_target(&link).as_deref(), Some(exe.as_path()));
+        // the user deleted it: it stays deleted
+        std::fs::remove_file(&link).unwrap();
+        assert!(!ensure_link(&link, &exe, true));
+        assert!(!link.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

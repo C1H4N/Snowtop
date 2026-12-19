@@ -881,6 +881,7 @@ fn main() {
         let has = |names: &[&str]| args.iter().any(|a| names.contains(&a.as_str()));
         if has(&["--uninstall", "--kaldir"]) {
             settings::set_autostart(false);
+            settings::remove_start_menu();
             return;
         }
         if has(&["--lamp-info"]) {
@@ -907,6 +908,7 @@ fn main() {
             settings::set_autostart(true);
         }
         settings::repair_autostart();
+        settings::ensure_start_menu();
 
         let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
         for cls in [CTL_CLASS, LAYER_CLASS] {

@@ -153,8 +153,8 @@ On purpose: snow on a maximized window would sit on the tabs and the address bar
 **The snow disappeared when I clicked something.**
 It doesn't block clicks; everything you click goes through to the window below. When the mouse is over the snow or the decorations they fade so you can see what's underneath.
 
-**My keyboard lights don't react.**
-Run `Snowtop.exe --lamp-info` and [open an issue](https://github.com/C1H4N/Snowtop/issues/new?template=lighting_device.yml) with the report. It contains your device's vendor and product IDs and its lighting layout, nothing personal.
+**My keyboard lights don't react, or the menu says "no Dynamic Lighting device".**
+Snowtop drives keyboards and RGB devices that support Windows Dynamic Lighting: they are listed under Settings → Personalization → Dynamic Lighting. Many laptops with a single-color-zone RGB keyboard (some Monster, Clevo and Tongfang models, for example) are set only through the maker's own app, so Snowtop can't reach them yet. Run `Snowtop.exe --lamp-info` and [open an issue](https://github.com/C1H4N/Snowtop/issues/new?template=lighting_device.yml) with the report: it names your laptop model and its lighting interfaces (vendor and product IDs), nothing personal.
 
 **Does it run on Windows 10?**
 It might, but only Windows 11 is tested.

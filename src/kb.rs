@@ -18,6 +18,7 @@ use windows::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows::Win32::Devices::HumanInterfaceDevice::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::*;
+use windows::Win32::System::Registry::*;
 
 // HID LampArray usages (HID Usage Tables, page 0x59)
 const PAGE: u16 = 0x59;
@@ -665,10 +666,11 @@ impl Kb {
         Kb { tx, shared, layout: None, th, done, active: false }
     }
 
-    /// Lamp layout of each device, once the worker has opened them.
+    /// Lamp layout of each device, once the worker has opened them (it changes when the worker
+    /// opens them again after a failure).
     pub fn layout(&mut self) -> Option<Arc<Vec<Layout>>> {
-        if self.layout.is_none() {
-            if let Ok(g) = self.shared.try_lock() {
+        if let Ok(g) = self.shared.try_lock() {
+            if g.is_some() {
                 self.layout = g.clone();
             }
         }
@@ -709,17 +711,32 @@ impl Drop for Kb {
 }
 
 fn worker(rx: Receiver<Msg>, shared: Shared) {
+    let publish = |devs: &[Dev]| {
+        if let Ok(mut g) = shared.lock() {
+            *g = Some(Arc::new(devs.iter().map(|d| d.lamps.clone()).collect()));
+        }
+    };
     let mut devs = unsafe { open_all() };
-    if let Ok(mut g) = shared.lock() {
-        *g = Some(Arc::new(devs.iter().map(|d| d.lamps.clone()).collect()));
-    }
+    publish(&devs);
+    let mut retry_at = std::time::Instant::now();
     let mut pending: Option<Msg> = None;
     loop {
+        // a device that couldn't be opened (busy at sign-in) or stopped answering (it came
+        // back after sleep with the same name) is opened again now and then
+        if (devs.is_empty() || devs.iter().any(|d| d.fails >= MAX_FAILS)) && std::time::Instant::now() >= retry_at {
+            retry_at = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let fresh = unsafe { open_all() };
+            if !fresh.is_empty() {
+                devs = fresh; // the old ones are released as they are dropped
+                publish(&devs);
+            }
+        }
         let m = match pending.take() {
             Some(m) => m,
-            None => match rx.recv() {
+            None => match rx.recv_timeout(std::time::Duration::from_secs(5)) {
                 Ok(m) => m,
-                Err(_) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             },
         };
         match m {
@@ -840,5 +857,97 @@ pub fn diag() -> String {
     if found == 0 {
         let _ = writeln!(o, "\r\nNone found.\r");
     }
+    other_lighting(&mut o, found);
     o
+}
+
+/// For laptops whose keyboard light isn't a Dynamic Lighting device: what the PC is and which
+/// maker-specific lighting interfaces it has, so support for it can be asked for and built.
+fn other_lighting(o: &mut String, found: usize) {
+    use std::fmt::Write;
+    let _ = writeln!(o, "\r\nThis PC:\r");
+    for (name, label) in [
+        ("SystemManufacturer", "maker"),
+        ("SystemProductName", "model"),
+        ("BaseBoardManufacturer", "board maker"),
+        ("BaseBoardProduct", "board"),
+    ] {
+        if let Some(v) = hklm_sz("HARDWARE\\DESCRIPTION\\System\\BIOS", name) {
+            let _ = writeln!(o, "  {label}: {v}\r");
+        }
+    }
+    let _ = writeln!(o, "\r\nOther lighting interfaces (Snowtop can't drive these):\r");
+    let mut n = 0;
+    if hklm_has("SYSTEM\\CurrentControlSet\\Services\\CCDCHUService") {
+        n += 1;
+        let _ = writeln!(o, "  Clevo / Insyde Control Center driver (CCDCHUService), used by Clevo-based laptops\r");
+    }
+    // maker-defined HID collections (usage pages 0xFF00 and up): lighting controllers are among them
+    let mut seen = std::collections::BTreeSet::new();
+    unsafe {
+        for p in hid_paths() {
+            let (vid, pid) = vid_pid(&String::from_utf16_lossy(&p).to_lowercase());
+            let Some(h) = open(&p, false).map(Handle) else { continue };
+            if let Some((_, c)) = preparsed(h.0) {
+                if c.UsagePage >= 0xFF00 {
+                    seen.insert((vid, pid, c.UsagePage, c.Usage));
+                }
+            }
+        }
+    }
+    for (vid, pid, page, usage) in seen {
+        n += 1;
+        let note = if vid == 0x048D { " (ITE: often a laptop keyboard light controller)" } else { "" };
+        let _ = writeln!(o, "  HID VID {vid:04X} PID {pid:04X}, maker page 0x{page:04X} usage 0x{usage:02X}{note}\r");
+    }
+    if n == 0 {
+        let _ = writeln!(o, "  none found\r");
+    }
+    if found == 0 {
+        let _ = writeln!(
+            o,
+            "\r\nSnowtop drives Windows Dynamic Lighting devices. This PC has none: its keyboard light is set by\r\n\
+             the maker's own app, and Settings > Personalization > Dynamic Lighting won't list it either.\r\n\
+             To ask for support, open an issue at https://github.com/C1H4N/Snowtop/issues with this report.\r"
+        );
+    }
+}
+
+fn wide_z(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn hklm_sz(key: &str, name: &str) -> Option<String> {
+    let (k, n) = (wide_z(key), wide_z(name));
+    let mut buf = [0u16; 256];
+    let mut sz = (buf.len() * 2) as u32;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(k.as_ptr()),
+            PCWSTR(n.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr() as *mut _),
+            Some(&mut sz),
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    let len = (sz as usize / 2).saturating_sub(1).min(buf.len());
+    let v = String::from_utf16_lossy(&buf[..len]).trim().to_string();
+    (!v.is_empty()).then_some(v)
+}
+
+fn hklm_has(key: &str) -> bool {
+    let k = wide_z(key);
+    let mut hk = HKEY::default();
+    unsafe {
+        let ok = RegOpenKeyExW(HKEY_LOCAL_MACHINE, PCWSTR(k.as_ptr()), None, KEY_READ, &mut hk) == ERROR_SUCCESS;
+        if ok {
+            let _ = RegCloseKey(hk);
+        }
+        ok
+    }
 }

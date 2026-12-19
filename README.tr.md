@@ -145,8 +145,8 @@ Hayır. Tam ekran oyun ve uygulamalarda kendini gizler ve çizimi tamamen durdur
 **Büyütülmüş tarayıcımın üstünde neden kar yok?**
 Bilerek: büyütülmüş pencerenin üstündeki kar sekmeleri ve adres çubuğunu kapatırdı.
 
-**Klavye ışıklarım tepki vermiyor.**
-`Snowtop.exe --lamp-info` çalıştır ve raporla birlikte [bir kayıt aç](https://github.com/C1H4N/Snowtop/issues/new?template=lighting_device.yml). Raporda cihazının üretici ve ürün kimliği ile ışık düzeni vardır; kişisel bir bilgi yoktur.
+**Klavye ışıklarım tepki vermiyor ya da menü "Dinamik Aydınlatma cihazı yok" diyor.**
+Snowtop, Windows Dinamik Aydınlatma'yı destekleyen klavye ve RGB cihazlarını yönetir; bunlar Ayarlar → Kişiselleştirme → Dinamik Aydınlatma altında listelenir. Tek renk bölgeli RGB klavyesi olan birçok dizüstü (örneğin bazı Monster, Clevo ve Tongfang modelleri) yalnızca üreticinin kendi uygulamasıyla ayarlanır; Snowtop bunlara henüz ulaşamaz. `Snowtop.exe --lamp-info` çalıştır ve raporla birlikte [bir kayıt aç](https://github.com/C1H4N/Snowtop/issues/new?template=lighting_device.yml): rapor dizüstünün modelini ve ışık arayüzlerini (üretici ve ürün kimlikleri) içerir, kişisel bir bilgi yoktur.
 
 ## Kaynaktan derleme
 

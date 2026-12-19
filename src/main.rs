@@ -824,7 +824,7 @@ fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on
     let _ = writeln!(o, "Snowtop {VERSION}\r");
     let _ = writeln!(o, "Displays: {} (snow on {})\r", DISPLAYS.with(|c| c.get()), layers.len());
     let light = match (kb_found, kb_on, kb.as_mut().and_then(|k| k.layout())) {
-        (false, _, _) => "no compatible device".to_string(),
+        (false, _, _) => "no Dynamic Lighting device".to_string(),
         (true, false, _) => "off".to_string(),
         (true, true, None) => "starting".to_string(),
         (true, true, Some(l)) => {

@@ -923,6 +923,10 @@ fn main() {
         let _mutex = CreateMutexW(None, true, w!("Local\\Snowtop.SingleInstance"));
         let santa = has(&["--santa"]);
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            if has(&["--autostart", "--kur"]) {
+                // already running: turn on Start with Windows all the same
+                settings::set_autostart(true);
+            }
             tell_running(if santa { WM_SUMMON_SANTA } else { WM_OPEN_MENU });
             return;
         }

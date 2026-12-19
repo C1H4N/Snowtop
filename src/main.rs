@@ -68,6 +68,9 @@ struct Flags {
 
 thread_local! {
     static FLAGS: RefCell<Flags> = RefCell::new(Flags::default());
+    /// the saved-snow file as it would be written now, refreshed every few seconds, so that it
+    /// can be written when Windows shuts down or signs out
+    static SNOW_LATEST: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
     static HICON_TRAY: Cell<isize> = const { Cell::new(0) };
     static KB_FOUND: Cell<bool> = const { Cell::new(false) };
@@ -578,6 +581,18 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 }
                 LRESULT(1)
             }
+            WM_QUERYENDSESSION => LRESULT(1),
+            WM_ENDSESSION => {
+                // Windows is shutting down or signing out: the app may be ended without another
+                // frame, so the snow is written from the latest copy
+                if wp.0 != 0 && is_ctl(hwnd) {
+                    if let Some(b) = SNOW_LATEST.with(|c| c.borrow_mut().take()) {
+                        let _ = std::fs::create_dir_all(settings::data_dir());
+                        let _ = std::fs::write(settings::snow_file(), b);
+                    }
+                }
+                LRESULT(0)
+            }
             WM_CLOSE => {
                 // e.g. `taskkill /im Snowtop.exe`: quit cleanly (save the snow, release the keyboard)
                 set_flags(|f| f.quit = true);
@@ -763,6 +778,11 @@ unsafe fn idle_secs() -> f32 {
 // ---------- Saved snow (main display only) ----------
 
 fn save_snow(sc: &scene::Scene) {
+    let _ = std::fs::create_dir_all(settings::data_dir());
+    let _ = std::fs::write(settings::snow_file(), snow_bytes(sc));
+}
+
+fn snow_bytes(sc: &scene::Scene) -> Vec<u8> {
     let (w, cw, dep) = sc.snow_data();
     let mut b = Vec::with_capacity(24 + dep.len() * 4);
     b.extend_from_slice(b"NKR2"); // format id, kept from the earlier build
@@ -774,8 +794,7 @@ fn save_snow(sc: &scene::Scene) {
     for d in dep {
         b.extend_from_slice(&d.to_le_bytes());
     }
-    let _ = std::fs::create_dir_all(settings::data_dir());
-    let _ = std::fs::write(settings::snow_file(), b);
+    b
 }
 
 fn load_snow(sc: &mut scene::Scene, melt: bool, s: f32) {
@@ -995,6 +1014,7 @@ fn main() {
         let mut t_kb = 0.0f32;
         let mut t_kb_ctrl = 4.0f32;
         let mut t_save = 60.0f32;
+        let mut t_snap = 5.0f32;
         let mut t_status = 3.0f32;
         let mut t_trim = 8.0f32;
         let mut retry_at = Instant::now() + Duration::from_secs(5);
@@ -1237,6 +1257,12 @@ fn main() {
                 }
             }
 
+            t_snap -= dt;
+            if t_snap <= 0.0 {
+                t_snap = 5.0;
+                let latest = applied.save_snow.then(|| snow_bytes(&layers[0].scene));
+                SNOW_LATEST.with(|c| *c.borrow_mut() = latest);
+            }
             t_save -= dt;
             if t_save <= 0.0 {
                 t_save = 60.0;

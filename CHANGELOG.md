@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.0
+
+- Snowtop adds itself to the Start menu, so Windows search finds it. The shortcut is made once: delete it and it stays deleted; move the exe and it follows. `--uninstall` removes it.
+- Keyboards that aren't Windows Dynamic Lighting devices (many single-zone RGB laptop keyboards): the menu now says so, and `--lamp-info` names the laptop model and its other lighting interfaces, so support can be asked for.
+- Fixed: a line of snow across Windows 11's context menu. Menus and popups never get snow, and they now hide the snow of the windows behind them.
+- Fixed: the snow pile and decorations could cover the bottom of an open menu, tooltip or the notification-area overflow. Snowtop now stays below them while they are open.
+- Fixed: holding Alt+Tab or opening Task View hid the snow for a moment.
+- Fixed: with several displays and snow on the main one only, a full-screen video there was missed while another display had the focus.
+- Fixed: up to a minute of snow was lost at shutdown or sign-out when "keep the snow" is on.
+- Fixed: after a few days of running the animations sped up and then froze.
+- Fixed: keyboard lighting stayed off for the session when the device was busy at sign-in or came back after sleep.
+- Fixed: `--autostart` did nothing while Snowtop was already running.
+
 ## 1.3.0
 
 - Snow on the mouse pointer: rest the mouse for a moment and flakes settle on the pointer, on any pointer shape and size. Move it and the snow falls off.

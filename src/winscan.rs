@@ -153,6 +153,46 @@ pub fn rect_of(id: isize, ox: i32, oy: i32) -> Option<(f32, f32, f32, f32)> {
     }
 }
 
+/// What a window is to the snow, and its frame in screen pixels; None if it isn't on screen.
+unsafe fn kind_of(h: HWND, lw: f32, lh: f32, min_w: f32, min_h: f32) -> Option<(Kind, RECT)> {
+    if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+        return None;
+    }
+    let mut cloaked: u32 = 0;
+    let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
+    if cloaked != 0 {
+        return None;
+    }
+    let mut r = RECT::default();
+    if DwmGetWindowAttribute(
+        h,
+        DWMWA_EXTENDED_FRAME_BOUNDS,
+        &mut r as *mut RECT as *mut _,
+        std::mem::size_of::<RECT>() as u32,
+    )
+    .is_err()
+    {
+        let _ = GetWindowRect(h, &mut r);
+    }
+    let mut buf = [0u16; 64];
+    let n = GetClassNameW(h, &mut buf);
+    let cls = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+    let kind = classify(
+        &cls,
+        GetWindowLongPtrW(h, GWL_EXSTYLE) as u32,
+        GetWindowLongPtrW(h, GWL_STYLE) as u32,
+        GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid()),
+        GetWindowTextLengthW(h) > 0,
+        (r.right - r.left) as f32,
+        (r.bottom - r.top) as f32,
+        min_w,
+        min_h,
+        lw,
+        lh,
+    );
+    Some((kind, r))
+}
+
 /// Windows on the display in z-order (topmost first): app windows that get snow, and the menus
 /// and popups that hide it. ox/oy: top-left corner of the overlay on screen, lw/lh: its size
 /// (physical pixels).
@@ -164,57 +204,42 @@ pub fn scan(own: HWND, ox: i32, oy: i32, lw: f32, lh: f32, min_w: f32, min_h: f3
     }
     let mut out = Vec::with_capacity(32);
     for h in hs {
-        unsafe {
-            if h == own || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
-                continue;
-            }
-            let mut cloaked: u32 = 0;
-            let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut _, 4);
-            if cloaked != 0 {
-                continue;
-            }
-            let mut r = RECT::default();
-            if DwmGetWindowAttribute(
-                h,
-                DWMWA_EXTENDED_FRAME_BOUNDS,
-                &mut r as *mut RECT as *mut _,
-                std::mem::size_of::<RECT>() as u32,
-            )
-            .is_err()
-            {
-                let _ = GetWindowRect(h, &mut r);
-            }
-            let mut buf = [0u16; 64];
-            let n = GetClassNameW(h, &mut buf);
-            let cls = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-            let kind = classify(
-                &cls,
-                GetWindowLongPtrW(h, GWL_EXSTYLE) as u32,
-                GetWindowLongPtrW(h, GWL_STYLE) as u32,
-                GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid()),
-                GetWindowTextLengthW(h) > 0,
-                (r.right - r.left) as f32,
-                (r.bottom - r.top) as f32,
-                min_w,
-                min_h,
-                lw,
-                lh,
-            );
-            if kind == Kind::Skip {
-                continue;
-            }
-            out.push(WinRect {
-                id: h.0 as isize,
-                l: (r.left - ox) as f32,
-                t: (r.top - oy) as f32,
-                r: (r.right - ox) as f32,
-                b: (r.bottom - oy) as f32,
-                maximized: IsZoomed(h).as_bool(),
-                surface: kind == Kind::Surface,
-            });
+        if h == own {
+            continue;
         }
+        let Some((kind, r)) = (unsafe { kind_of(h, lw, lh, min_w, min_h) }) else { continue };
+        if kind == Kind::Skip {
+            continue;
+        }
+        out.push(WinRect {
+            id: h.0 as isize,
+            l: (r.left - ox) as f32,
+            t: (r.top - oy) as f32,
+            r: (r.right - ox) as f32,
+            b: (r.bottom - oy) as f32,
+            maximized: unsafe { IsZoomed(h).as_bool() },
+            surface: kind == Kind::Surface,
+        });
     }
     out
+}
+
+/// True while a menu, tooltip or other popup is open above the overlay windows `own`: then the
+/// overlay must not be raised over it.
+pub fn popup_above(own: &[HWND], lw: f32, lh: f32) -> bool {
+    unsafe {
+        let mut h = GetTopWindow(None).unwrap_or_default();
+        while !h.is_invalid() {
+            if own.contains(&h) {
+                return false;
+            }
+            if matches!(kind_of(h, lw, lh, f32::MAX, f32::MAX), Some((Kind::Cover, _))) {
+                return true;
+            }
+            h = GetWindow(h, GW_HWNDNEXT).unwrap_or_default();
+        }
+        false
+    }
 }
 
 #[cfg(test)]

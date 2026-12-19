@@ -1165,7 +1165,11 @@ fn main() {
             t_top -= dt;
             if t_top <= 0.0 {
                 t_top = 2.0;
-                for l in layers.iter().filter(|l| l.shown) {
+                // stay below an open menu, tooltip or popup (they are always-on-top windows too)
+                let own: Vec<HWND> = layers.iter().map(|l| l.win.0).collect();
+                let (lw, lh) = (layers[0].geo.w as f32, layers[0].geo.h as f32);
+                let popup = winscan::popup_above(&own, lw, lh);
+                for l in layers.iter().filter(|l| l.shown && !popup) {
                     let _ =
                         SetWindowPos(l.win.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }

@@ -642,6 +642,14 @@ impl Scene {
         (shape, self.pcap.amt, self.pcap.landed)
     }
 
+    /// Only the clock moves on (the keyboard effect while the snow is hidden).
+    pub fn tick(&mut self, dt: f32) {
+        self.t += dt;
+        if self.t >= 3600.0 {
+            self.t -= 3600.0;
+        }
+    }
+
     pub fn is_moving(&self) -> bool {
         self.motion > 0.0
     }

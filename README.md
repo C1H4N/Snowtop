@@ -58,7 +58,7 @@ Measured on a laptop with a Core i7-14650HX and Intel UHD graphics, 2560×1600 a
 | Download | one ~0.5 MB exe, no installer, no runtime |
 
 - It draws on the **low-power GPU**, so a gaming laptop's dedicated GPU stays asleep.
-- It **pauses completely** in full-screen games and apps, on the lock screen and while the display is off.
+- It **stops drawing** in full-screen games and apps, and **pauses completely** on the lock screen and while the display is off. Only the keyboard lighting keeps going in games and videos, unless you turn that off.
 - On battery it can drop to 20 fps or pause (menu → Performance).
 
 ## Install
@@ -88,7 +88,7 @@ Click the snowflake in the notification area. Running `Snowtop.exe` again also o
 | Decorations | fireplace, Christmas tree, snowman, frost in the corners, fireplace left or right, size, fade under the mouse |
 | Lights | twinkle / chase / alternate / steady, glow |
 | Santa | off / rarely / sometimes / often, call Santa now |
-| Keyboard & RGB lighting | off / match the scene / fireplace / Christmas lights / snow, brightness (greyed out when no device is found) |
+| Keyboard & RGB lighting | off / match the scene / fireplace / Christmas lights / snow, brightness, keep it on in games and videos (greyed out when no device is found) |
 | Performance | 20 / 30 / 60 fps, on battery: normal / power saving / pause |
 | Visibility | hide in screenshots and screen sharing, only from December 1 to January 6, hide while a chosen app is in front |
 | | Snow on all displays (with more than one display), Pause (**Win+Alt+S**), Start with Windows, Quit |
@@ -145,7 +145,7 @@ Click the **^** arrow next to the clock. To keep it visible: Settings → Person
 That page shows a list Windows keeps on its own, and it may leave Snowtop out. Task Manager → Startup apps shows it as `Snowtop.exe`. Turn starting with Windows on or off from Snowtop's own menu.
 
 **Will it slow down my games?**
-No. It hides itself in full-screen games and apps and stops drawing completely. It uses the integrated GPU, not your gaming GPU.
+No. It hides itself in full-screen games and apps and stops drawing completely. It uses the integrated GPU, not your gaming GPU. Only the keyboard lighting keeps going, with 15 small updates a second; to let your game or the keyboard's own effect take over, turn off **Keyboard & RGB lighting → Keep it on in games and videos**.
 
 **Why is there no snow on my maximized browser?**
 On purpose: snow on a maximized window would sit on the tabs and the address bar.

@@ -73,6 +73,8 @@ pub struct Settings {
     pub pointer_trail: bool,
     /// a click throws up a puff of snow
     pub click_snow: bool,
+    /// the keyboard lighting keeps going while a full-screen game or video hides the snow
+    pub kb_fullscreen: bool,
 }
 
 pub const DEFAULT: Settings = Settings {
@@ -110,9 +112,10 @@ pub const DEFAULT: Settings = Settings {
     pointer_snow: true,
     pointer_trail: true,
     click_snow: true,
+    kb_fullscreen: true,
 };
 
-const N: usize = 34;
+const N: usize = 35;
 const NAMES: [&str; N] = [
     "Density",
     "FlakeSize",
@@ -148,6 +151,7 @@ const NAMES: [&str; N] = [
     "PointerSnow",
     "PointerTrail",
     "ClickSnow",
+    "LightingInFullScreen",
 ];
 /// Value names of the earlier private build, same order (the settings after these are new).
 const OLD_NAMES: [&str; 22] = [
@@ -215,6 +219,7 @@ impl Settings {
             b(self.pointer_snow),
             b(self.pointer_trail),
             b(self.click_snow),
+            b(self.kb_fullscreen),
         ]
     }
     fn from_arr(a: [u32; N]) -> Self {
@@ -253,6 +258,7 @@ impl Settings {
             pointer_snow: a[31] != 0,
             pointer_trail: a[32] != 0,
             click_snow: a[33] != 0,
+            kb_fullscreen: a[34] != 0,
         }
     }
 }

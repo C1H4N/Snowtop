@@ -689,6 +689,11 @@ impl Kb {
         }
     }
 
+    /// Snowtop is driving the device right now (not handed back to its own effect).
+    pub fn active(&self) -> bool {
+        self.active
+    }
+
     pub fn release(&mut self) {
         if self.active {
             self.active = false;

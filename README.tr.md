@@ -53,7 +53,7 @@ Core i7-14650HX ve Intel UHD grafikli bir dizüstünde, 2560×1600 %150, 30 kare
 | İndirme | ~0,5 MB tek exe; kurulum ve ek çalışma zamanı yok |
 
 - **Düşük güçlü ekran kartıyla** çizer; oyun dizüstünün harici ekran kartı uyanmaz.
-- Tam ekran oyun ve uygulamalarda, kilit ekranında ve ekran kapalıyken **tamamen durur**.
+- Tam ekran oyun ve uygulamalarda **çizmeyi bırakır**, kilit ekranında ve ekran kapalıyken **tamamen durur**. Oyun ve videolarda yalnızca klavye ışığı sürer; istersen bunu kapatabilirsin.
 - Pilde 20 kare/sn'ye inebilir ya da durabilir (menü → Performans).
 
 ## Kurulum
@@ -83,7 +83,7 @@ Bildirim alanındaki kar tanesine tıkla. `Snowtop.exe`'yi yeniden çalıştırm
 | Süsler | şömine, yılbaşı ağacı, kardan adam, köşelerde buzlanma, şömine solda / sağda, boyut, fare yaklaşınca saydamlaş |
 | Işıklar | parıltı / sırayla akan / dönüşümlü / sabit, parlama efekti |
 | Noel Baba | kapalı / seyrek / normal / sık, şimdi çağır |
-| Klavye ve RGB ışıklar | kapalı / sahneyle uyumlu / şömine ateşi / Noel ışıkları / kar, parlaklık (cihaz yoksa gri) |
+| Klavye ve RGB ışıklar | kapalı / sahneyle uyumlu / şömine ateşi / Noel ışıkları / kar, parlaklık, oyun ve videolarda da sürsün (cihaz yoksa gri) |
 | Performans | 20 / 30 / 60 kare/sn, pilde: normal / tasarruf / durdur |
 | Görünürlük | ekran görüntüsünde ve paylaşımda gizle, yalnızca 1 Aralık – 6 Ocak arası, seçilen uygulama öndeyken gizle |
 | | Tüm ekranlarda kar (birden çok ekran varsa), Duraklat (**Win+Alt+S**), Windows açılışında başlat, Kapat |
@@ -140,7 +140,7 @@ Saatin yanındaki **^** okuna tıkla. Her zaman görünsün istersen: Ayarlar �
 O sayfa Windows'un kendi tuttuğu bir listeyi gösterir ve Snowtop'u atlayabilir. Görev Yöneticisi → Başlangıç uygulamaları onu `Snowtop.exe` olarak gösterir. Açılışta başlamayı Snowtop'un kendi menüsünden açıp kapatabilirsin.
 
 **Oyunlarımı yavaşlatır mı?**
-Hayır. Tam ekran oyun ve uygulamalarda kendini gizler ve çizimi tamamen durdurur. Oyun ekran kartını değil, tümleşik ekran kartını kullanır.
+Hayır. Tam ekran oyun ve uygulamalarda kendini gizler ve çizimi tamamen durdurur. Oyun ekran kartını değil, tümleşik ekran kartını kullanır. Yalnızca klavye ışığı saniyede 15 küçük güncellemeyle sürer; oyununun ya da klavyenin kendi efektinin devralmasını istersen **Klavye ve RGB ışıklar → Oyun ve videolarda da sürsün**'ü kapat.
 
 **Büyütülmüş tarayıcımın üstünde neden kar yok?**
 Bilerek: büyütülmüş pencerenin üstündeki kar sekmeleri ve adres çubuğunu kapatırdı.

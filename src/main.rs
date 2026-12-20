@@ -378,6 +378,8 @@ unsafe fn show_menu(hwnd: HWND) {
         radio(kbm, 600, s.kb, &t.lighting_modes);
         sep(kbm);
         radio(kbm, 610, s.kb_bright, &t.lighting_bright);
+        sep(kbm);
+        item(kbm, 620, t.lighting_fullscreen, s.kb_fullscreen);
         sub(m, t.lighting, kbm);
     } else {
         item_off(m, t.lighting_none);
@@ -466,6 +468,7 @@ fn on_cmd(id: u32) {
         510 => set_flags(|f| f.summon = true),
         600..=604 => s.kb = id - 600,
         610..=612 => s.kb_bright = id - 610,
+        620 => s.kb_fullscreen = !s.kb_fullscreen,
         700..=702 => s.fps = id - 700,
         710..=712 => s.battery = id - 710,
         750 => s.hide_capture = !s.hide_capture,
@@ -777,6 +780,37 @@ unsafe fn idle_secs() -> f32 {
 
 // ---------- Saved snow (main display only) ----------
 
+/// One step of the keyboard effect: a frame every 1/15 s (1/8 s when saving power), and the
+/// device's control asserted again every few seconds.
+fn kb_step(
+    k: &mut kb::Kb,
+    sc: &scene::Scene,
+    buf: &mut Vec<[u8; 3]>,
+    t_kb: &mut f32,
+    t_ctrl: &mut f32,
+    dt: f32,
+    saver: bool,
+) {
+    let Some(lay) = k.layout() else { return };
+    *t_kb -= dt;
+    if *t_kb <= 0.0 {
+        *t_kb = if saver { 1.0 / 8.0 } else { 1.0 / 15.0 };
+        let frame = lay
+            .iter()
+            .map(|lamps| {
+                sc.kb_colors(lamps, buf);
+                buf.clone()
+            })
+            .collect();
+        k.frame(frame);
+    }
+    *t_ctrl -= dt;
+    if *t_ctrl <= 0.0 {
+        *t_ctrl = 4.0;
+        k.reassert();
+    }
+}
+
 fn save_snow(sc: &scene::Scene) {
     let _ = std::fs::create_dir_all(settings::data_dir());
     let _ = std::fs::write(settings::snow_file(), snow_bytes(sc));
@@ -818,7 +852,15 @@ fn load_snow(sc: &mut scene::Scene, melt: bool, s: f32) {
 }
 
 /// %LOCALAPPDATA%\Snowtop\status.txt: what Snowtop sees, for bug reports.
-fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on: bool, season_only: bool) {
+/// `hidden`: why the snow is hidden right now, if it is.
+fn write_status(
+    layers: &[Layer],
+    kb: &mut Option<kb::Kb>,
+    kb_found: bool,
+    kb_on: bool,
+    season_only: bool,
+    hidden: Option<&str>,
+) {
     use std::fmt::Write;
     let mut o = String::new();
     let _ = writeln!(o, "Snowtop {VERSION}\r");
@@ -830,10 +872,12 @@ fn write_status(layers: &[Layer], kb: &mut Option<kb::Kb>, kb_found: bool, kb_on
         (true, true, Some(l)) => {
             let lamps: usize = l.iter().map(|d| d.len()).sum();
             let keys: usize = l.iter().map(|d| d.iter().filter(|x| x.key).count()).sum();
-            format!("{} device(s), {lamps} lamps ({keys} keys, {} other)", l.len(), lamps - keys)
+            let now = if kb.as_ref().is_some_and(|k| k.active()) { "Snowtop" } else { "the device's own effect" };
+            format!("{} device(s), {lamps} lamps ({keys} keys, {} other); showing now: {now}", l.len(), lamps - keys)
         }
     };
     let _ = writeln!(o, "Keyboard & RGB lighting: {light}\r");
+    let _ = writeln!(o, "Snow: {}\r", hidden.map(|h| format!("hidden ({h})")).unwrap_or_else(|| "shown".into()));
     let hotkey = if HOTKEY_OK.with(|c| c.get()) { HOTKEY_TEXT } else { "unavailable (used by another app)" };
     let _ = writeln!(o, "Pause shortcut: {hotkey}\r");
     let season = match (season_only, unsafe { holidays_now() }) {
@@ -1029,6 +1073,10 @@ fn main() {
         let mut season_told = false;
         // the app in front is one the user chose to hide the snow for
         let mut app_hidden = false;
+        // the snow is hidden for a game, a video or a chosen app, and the keyboard keeps going
+        let mut keep_kb = false;
+        // the snow is hidden for a game, a video or a chosen app (not paused or away)
+        let mut content_hidden = false;
         let mut all_hidden = false;
         let mut covered: Vec<RECT> = Vec::new();
         let mut on_ac = true;
@@ -1125,7 +1173,8 @@ fn main() {
             }
 
             let frame_start = Instant::now();
-            let dt = (frame_start - last).as_secs_f32().min(0.1);
+            let raw_dt = (frame_start - last).as_secs_f32();
+            let dt = raw_dt.min(0.1);
             last = frame_start;
 
             if layers.is_empty() {
@@ -1159,13 +1208,12 @@ fn main() {
                         LAST_APP.with(|c| *c.borrow_mut() = app);
                     }
                 }
-                stop_all = applied.paused
-                    || off_season
-                    || app_hidden
-                    || fl.locked
-                    || fl.display_off
-                    || (applied.battery == 2 && !on_ac)
-                    || fullscreen_foreground();
+                let away =
+                    applied.paused || off_season || fl.locked || fl.display_off || (applied.battery == 2 && !on_ac);
+                let content = app_hidden || fullscreen_foreground();
+                stop_all = away || content;
+                content_hidden = content && !away;
+                keep_kb = content && !away && applied.kb > 0 && applied.kb_fullscreen;
                 // with more than one display a full-screen app can fill one while another has focus
                 covered = if DISPLAYS.with(|c| c.get()) > 1 && !stop_all { covered_displays() } else { Vec::new() };
             }
@@ -1177,16 +1225,47 @@ fn main() {
                         l.scene.forget_cursor();
                     }
                     all_hidden = true;
-                    if let Some(k) = kb.as_mut() {
-                        k.release(); // the keyboard goes back to its own effect
-                    }
+                    t_status = 0.0; // say why right away
                     if applied.save_snow {
                         save_snow(&layers[0].scene);
                     }
                 }
-                let _ = MsgWaitForMultipleObjects(None, false, 500, QS_ALLINPUT);
-                t_state = 0.0;
-                last = Instant::now();
+                let saver = applied.battery == 1 && !on_ac;
+                match kb.as_mut() {
+                    // a game or a video in front: the snow is hidden, the keyboard effect goes on
+                    // (no idle check: nobody touches the keyboard during a film)
+                    Some(k) if keep_kb => {
+                        layers[0].scene.tick(dt);
+                        kb_step(k, &layers[0].scene, &mut kb_buf, &mut t_kb, &mut t_kb_ctrl, dt, saver);
+                    }
+                    Some(k) => k.release(), // the keyboard goes back to its own effect
+                    None => {}
+                }
+                t_status -= raw_dt;
+                if t_status <= 0.0 {
+                    t_status = 30.0;
+                    let why = match (content_hidden, keep_kb) {
+                        (true, true) => "a full-screen app or a chosen app is in front; keyboard lighting goes on",
+                        (true, false) => "a full-screen app or a chosen app is in front",
+                        _ => "paused, locked, display off, on battery or out of season",
+                    };
+                    write_status(
+                        &layers,
+                        &mut kb,
+                        !lamp_arrays.is_empty(),
+                        applied.kb > 0,
+                        applied.season_only,
+                        Some(why),
+                    );
+                }
+                if keep_kb && kb.is_some() {
+                    let _ = MsgWaitForMultipleObjects(None, false, 66, QS_ALLINPUT);
+                } else {
+                    let _ = MsgWaitForMultipleObjects(None, false, 500, QS_ALLINPUT);
+                    t_state = 0.0;
+                }
+                // `last` stays at this frame's start, so the next dt includes the wait (it is
+                // capped at 0.1 s, so coming back after a long pause doesn't jump)
                 continue;
             }
             all_hidden = false;
@@ -1236,28 +1315,16 @@ fn main() {
             // keyboard and RGB lighting, timed with the main display's scene
             let saver = applied.battery == 1 && !on_ac;
             if let Some(k) = kb.as_mut() {
-                if idle > 300.0 || !layers[0].shown {
-                    // not in use, or the main display shows something full screen:
-                    // the keyboard goes back to its own effect
+                // the main display may show something full screen while another display has focus
+                let full = !layers[0].shown;
+                if (full && !applied.kb_fullscreen) || (idle > 300.0 && !full) {
+                    // not in use, or full screen without the keyboard: it goes back to its own effect
                     k.release();
-                } else if let Some(lay) = k.layout() {
-                    t_kb -= dt;
-                    if t_kb <= 0.0 {
-                        t_kb = if saver { 1.0 / 8.0 } else { 1.0 / 15.0 };
-                        let frame = lay
-                            .iter()
-                            .map(|lamps| {
-                                layers[0].scene.kb_colors(lamps, &mut kb_buf);
-                                kb_buf.clone()
-                            })
-                            .collect();
-                        k.frame(frame);
+                } else {
+                    if full {
+                        layers[0].scene.tick(dt);
                     }
-                    t_kb_ctrl -= dt;
-                    if t_kb_ctrl <= 0.0 {
-                        t_kb_ctrl = 4.0;
-                        k.reassert();
-                    }
+                    kb_step(k, &layers[0].scene, &mut kb_buf, &mut t_kb, &mut t_kb_ctrl, dt, saver);
                 }
             }
 
@@ -1277,7 +1344,7 @@ fn main() {
             t_status -= dt;
             if t_status <= 0.0 {
                 t_status = 30.0;
-                write_status(&layers, &mut kb, !lamp_arrays.is_empty(), applied.kb > 0, applied.season_only);
+                write_status(&layers, &mut kb, !lamp_arrays.is_empty(), applied.kb > 0, applied.season_only, None);
             }
             t_trim -= dt;
             if t_trim <= 0.0 {

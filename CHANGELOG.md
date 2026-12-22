@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- Keyboard lighting keeps going in full-screen games and videos, where only the snow is hidden. During a film it no longer stops after five minutes without a key press. On by default; to let the game or the keyboard's own effect take over, turn off **Keyboard & RGB lighting → Keep it on in games and videos**.
+- The status file says why the snow is hidden and whether the keyboard shows Snowtop's effect or its own.
+
 ## 1.4.0
 
 - Snowtop adds itself to the Start menu, so Windows search finds it. The shortcut is made once: delete it and it stays deleted; move the exe and it follows. `--uninstall` removes it.
